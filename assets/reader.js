@@ -1,0 +1,362 @@
+(() => {
+  const root = document.documentElement;
+  const storageKeyPrefix = 'readable-html:';
+  const docId = (document.title || 'doc').trim().slice(0, 64);
+
+  const safeGet = (k) => {
+    try { return localStorage.getItem(storageKeyPrefix + k); } catch { return null; }
+  };
+  const safeSet = (k, v) => {
+    try { localStorage.setItem(storageKeyPrefix + k, v); } catch { /* ignore */ }
+  };
+
+  /* 1. Theme (light/dark) & Style (paper/tech) */
+  const applyWithoutTransition = (fn) => {
+    root.setAttribute('data-theme-switching', '');
+    fn();
+    void document.body.offsetHeight;
+    requestAnimationFrame(() => root.removeAttribute('data-theme-switching'));
+  };
+
+  const updateThemeColorMeta = () => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) return;
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+    if (bg) meta.setAttribute('content', bg);
+  };
+
+  const isDarkActive = () => {
+    const explicit = root.getAttribute('data-theme');
+    if (explicit) return explicit === 'dark';
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  };
+
+  const syncControlStates = () => {
+    const style = root.getAttribute('data-style') || 'paper';
+    document.querySelectorAll('[data-set-style]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-set-style') === style));
+    });
+    const dark = isDarkActive();
+    const themeBtn = document.getElementById('theme-toggle');
+    if (themeBtn) {
+      themeBtn.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式');
+      themeBtn.setAttribute('title', dark ? '切换到浅色模式' : '切换到深色模式');
+      themeBtn.setAttribute('data-mode', dark ? 'dark' : 'light');
+      const sun = themeBtn.querySelector('.ico-sun');
+      const moon = themeBtn.querySelector('.ico-moon');
+      if (sun && moon) {
+        sun.style.display = dark ? 'block' : 'none';
+        moon.style.display = dark ? 'none' : 'block';
+      }
+    }
+    updateThemeColorMeta();
+  };
+
+  const savedStyle = safeGet('style');
+  if (savedStyle === 'paper' || savedStyle === 'tech') {
+    root.setAttribute('data-style', savedStyle);
+  }
+  const savedTheme = safeGet('theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') {
+    root.setAttribute('data-theme', savedTheme);
+  }
+  syncControlStates();
+
+  document.querySelectorAll('[data-set-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.getAttribute('data-set-style');
+      if (!next) return;
+      applyWithoutTransition(() => {
+        root.setAttribute('data-style', next);
+        safeSet('style', next);
+        syncControlStates();
+      });
+    });
+  });
+
+  const themeToggle = document.getElementById('theme-toggle');
+  if (themeToggle) {
+    themeToggle.addEventListener('click', () => {
+      const next = isDarkActive() ? 'light' : 'dark';
+      applyWithoutTransition(() => {
+        root.setAttribute('data-theme', next);
+        safeSet('theme', next);
+        syncControlStates();
+      });
+    });
+  }
+
+  /* 2. Auto-build TOC + ScrollSpy + Reading Time */
+  const tocList = document.getElementById('toc-list');
+  const mainEl = document.getElementById('main');
+  const headings = mainEl ? Array.from(mainEl.querySelectorAll('h2[id], h3[id]')) : [];
+  const tocLinks = new Map();
+
+  if (tocList && headings.length > 0) {
+    const frag = document.createDocumentFragment();
+    headings.forEach((h) => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.className = 'toc-link' + (h.tagName === 'H3' ? ' is-sub' : '');
+      a.href = '#' + h.id;
+      a.textContent = (h.getAttribute('data-toc') || h.textContent || '').trim();
+      li.appendChild(a);
+      frag.appendChild(li);
+      tocLinks.set(h.id, a);
+    });
+    tocList.appendChild(frag);
+  }
+
+  const readStats = document.getElementById('read-stats');
+  if (readStats && mainEl) {
+    const clone = mainEl.cloneNode(true);
+    clone.querySelectorAll('svg, style, script').forEach((n) => n.remove());
+    const text = clone.textContent || '';
+    const cjkCount = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+    const latinWords = (text.replace(/[\u4e00-\u9fff]/g, ' ').match(/[A-Za-z0-9_.-]+/g) || []).length;
+    const total = cjkCount + latinWords;
+    const mins = Math.max(1, Math.round(total / 380));
+    readStats.textContent = `约 ${total} 字 · ${mins} 分钟`;
+  }
+
+  let activeId = null;
+  const setActiveHeading = (id) => {
+    if (!id || id === activeId) return;
+    if (activeId && tocLinks.has(activeId)) {
+      tocLinks.get(activeId).classList.remove('is-active');
+    }
+    activeId = id;
+    const link = tocLinks.get(id);
+    if (link) {
+      link.classList.add('is-active');
+      link.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  const syncScrollSpy = () => {
+    if (headings.length === 0) return;
+    const threshold = 112;
+    const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+    if (nearBottom) {
+      setActiveHeading(headings[headings.length - 1].id);
+      return;
+    }
+    let current = headings[0].id;
+    for (let i = 0; i < headings.length; i += 1) {
+      if (headings[i].getBoundingClientRect().top <= threshold) {
+        current = headings[i].id;
+      } else {
+        break;
+      }
+    }
+    setActiveHeading(current);
+  };
+  syncScrollSpy();
+
+  /* 3. Mobile TOC Drawer */
+  const drawer = document.getElementById('toc-sidebar');
+  const backdrop = document.getElementById('toc-backdrop');
+  const openBtn = document.getElementById('toc-open');
+  const closeBtn = document.getElementById('toc-close');
+
+  const setDrawer = (open) => {
+    if (!drawer || !backdrop) return;
+    drawer.classList.toggle('is-open', open);
+    backdrop.classList.toggle('is-open', open);
+    if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
+    document.body.style.overflow = open ? 'hidden' : '';
+    if (open && closeBtn) closeBtn.focus();
+  };
+
+  if (openBtn) openBtn.addEventListener('click', () => setDrawer(true));
+  if (closeBtn) closeBtn.addEventListener('click', () => setDrawer(false));
+  if (backdrop) backdrop.addEventListener('click', () => setDrawer(false));
+  if (tocList) {
+    tocList.addEventListener('click', (e) => {
+      if (e.target.closest('a') && window.innerWidth < 1060) setDrawer(false);
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && drawer && drawer.classList.contains('is-open')) {
+      setDrawer(false);
+      if (openBtn) openBtn.focus();
+    }
+  });
+
+  /* 4. Topbar Scroll Progress & Sticky Title */
+  const progressBar = document.getElementById('read-progress');
+  const topbarTitle = document.getElementById('topbar-title');
+  const h1 = document.querySelector('.doc-header h1');
+  let scrollTick = false;
+
+  const updateScrollUI = () => {
+    scrollTick = false;
+    const docEl = document.documentElement;
+    const maxScroll = Math.max(1, docEl.scrollHeight - window.innerHeight);
+    const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+    if (progressBar) {
+      progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
+    if (topbarTitle && h1) {
+      topbarTitle.classList.toggle('is-visible', h1.getBoundingClientRect().bottom < 56);
+    }
+    syncScrollSpy();
+  };
+
+  window.addEventListener('scroll', () => {
+    if (!scrollTick) {
+      scrollTick = true;
+      requestAnimationFrame(updateScrollUI);
+    }
+  }, { passive: true });
+  updateScrollUI();
+
+  /* 5. Expand / Collapse All Evidence Details */
+  const expandBtn = document.getElementById('expand-all');
+  const detailsEls = Array.from(document.querySelectorAll('details.evidence'));
+  if (expandBtn) {
+    if (detailsEls.length === 0) {
+      expandBtn.style.display = 'none';
+    } else {
+      const syncExpandLabel = () => {
+        const allOpen = detailsEls.every((d) => d.open);
+        expandBtn.setAttribute('aria-pressed', String(allOpen));
+        const label = expandBtn.querySelector('.btn-label');
+        if (label) label.textContent = allOpen ? '收起细节' : '展开细节';
+      };
+      expandBtn.addEventListener('click', () => {
+        const openNext = !detailsEls.every((d) => d.open);
+        detailsEls.forEach((d) => { d.open = openNext; });
+        syncExpandLabel();
+      });
+      detailsEls.forEach((d) => d.addEventListener('toggle', syncExpandLabel));
+      syncExpandLabel();
+    }
+  }
+
+  /* 6. Status Filter Pills for Summary Tables */
+  document.querySelectorAll('[data-filter-group]').forEach((bar) => {
+    const targetId = bar.getAttribute('data-filter-group');
+    const table = targetId ? document.getElementById(targetId) : null;
+    if (!table) return;
+    const rows = Array.from(table.querySelectorAll('tbody tr[data-status]'));
+    const pills = Array.from(bar.querySelectorAll('.filter-pill[data-filter]'));
+
+    pills.forEach((pill) => {
+      const val = pill.getAttribute('data-filter');
+      const countEl = pill.querySelector('.count');
+      if (countEl) {
+        const n = val === 'all'
+          ? rows.length
+          : rows.filter((r) => (r.getAttribute('data-status') || '').split(/\s+/).includes(val)).length;
+        countEl.textContent = String(n);
+      }
+
+      pill.addEventListener('click', () => {
+        pills.forEach((p) => p.setAttribute('aria-pressed', String(p === pill)));
+        rows.forEach((row) => {
+          const statuses = (row.getAttribute('data-status') || '').split(/\s+/);
+          row.hidden = val !== 'all' && !statuses.includes(val);
+        });
+      });
+    });
+  });
+
+  /* 7. Copy Buttons on Code Blocks (in-place confirmation) */
+  document.querySelectorAll('figure.code-block').forEach((fig) => {
+    const pre = fig.querySelector('pre');
+    let cap = fig.querySelector('figcaption');
+    if (!pre) return;
+    if (!cap) {
+      cap = document.createElement('figcaption');
+      cap.innerHTML = '<span>代码</span>';
+      fig.insertBefore(cap, pre);
+    }
+    if (cap.querySelector('.copy-btn')) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'copy-btn';
+    btn.setAttribute('aria-live', 'polite');
+    const defaultHtml = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5H2.5A1.5 1.5 0 0 1 1 9V2.5A1.5 1.5 0 0 1 2.5 1H9a1.5 1.5 0 0 1 1.5 1.5V3"/></svg><span>复制</span>';
+    const copiedHtml = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>已复制</span>';
+    btn.innerHTML = defaultHtml;
+    let timer = null;
+
+    btn.addEventListener('click', async () => {
+      const text = pre.innerText || pre.textContent || '';
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        }
+      } catch { /* fallback below */ }
+      if (!ok) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { ok = document.execCommand('copy'); } catch { ok = false; }
+        ta.remove();
+      }
+      if (ok) {
+        clearTimeout(timer);
+        btn.classList.add('is-copied');
+        btn.innerHTML = copiedHtml;
+        timer = setTimeout(() => {
+          btn.classList.remove('is-copied');
+          btn.innerHTML = defaultHtml;
+        }, 1600);
+      }
+    });
+    cap.appendChild(btn);
+  });
+
+  /* 8. Interactive Action Checklist with Persistence */
+  document.querySelectorAll('.action-list').forEach((list, listIdx) => {
+    const checkboxes = Array.from(list.querySelectorAll('input[type="checkbox"]'));
+    const progressEl = list.previousElementSibling && list.previousElementSibling.querySelector('.action-progress');
+    const key = `checks:${docId}:${listIdx}`;
+    let saved = [];
+    try { saved = JSON.parse(safeGet(key) || '[]'); } catch { saved = []; }
+
+    const syncChecks = () => {
+      let doneCount = 0;
+      const state = checkboxes.map((cb) => {
+        const row = cb.closest('.action-row');
+        if (row) row.classList.toggle('is-done', cb.checked);
+        if (cb.checked) doneCount += 1;
+        return cb.checked;
+      });
+      safeSet(key, JSON.stringify(state));
+      if (progressEl) {
+        progressEl.textContent = `已完成 ${doneCount} / ${checkboxes.length}`;
+      }
+    };
+
+    checkboxes.forEach((cb, i) => {
+      if (typeof saved[i] === 'boolean') cb.checked = saved[i];
+      cb.addEventListener('change', syncChecks);
+    });
+    syncChecks();
+  });
+
+  /* 9. Print Button & Expand Details Before Printing */
+  const printBtn = document.getElementById('print-btn');
+  if (printBtn) {
+    printBtn.addEventListener('click', () => window.print());
+  }
+
+  let closedBeforePrint = [];
+  window.addEventListener('beforeprint', () => {
+    closedBeforePrint = detailsEls.filter((d) => !d.open);
+    closedBeforePrint.forEach((d) => { d.open = true; });
+  });
+  window.addEventListener('afterprint', () => {
+    closedBeforePrint.forEach((d) => { d.open = false; });
+    closedBeforePrint = [];
+  });
+})();
