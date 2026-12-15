@@ -13,7 +13,7 @@
     try { localStorage.setItem(storageKeyPrefix + k, v); } catch { /* ignore */ }
   };
 
-  /* 1. Theme (light/dark) & Style (paper/tech) */
+  /* 1. Theme (light/dark) & Style (clear/paper/tech) */
   const applyWithoutTransition = (fn) => {
     root.setAttribute('data-theme-switching', '');
     fn();
@@ -35,7 +35,7 @@
   };
 
   const syncControlStates = () => {
-    const style = root.getAttribute('data-style') || 'paper';
+    const style = root.getAttribute('data-style') || 'clear';
     document.querySelectorAll('[data-set-style]').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(btn.getAttribute('data-set-style') === style));
     });
@@ -55,8 +55,9 @@
     updateThemeColorMeta();
   };
 
-  const savedStyle = safeGet('style');
-  if (savedStyle === 'paper' || savedStyle === 'tech') {
+  const styleKey = 'style:' + root.dataset.style;
+  const savedStyle = safeGet(styleKey);
+  if (['clear', 'paper', 'tech'].includes(savedStyle)) {
     root.setAttribute('data-style', savedStyle);
   }
   const savedTheme = safeGet('theme');
@@ -71,7 +72,7 @@
       if (!next) return;
       applyWithoutTransition(() => {
         root.setAttribute('data-style', next);
-        safeSet('style', next);
+        safeSet(styleKey, next);
         syncControlStates();
       });
     });
@@ -88,6 +89,20 @@
       });
     });
   }
+
+  const prefs = document.querySelector('.reader-prefs');
+  document.addEventListener('click', e => {
+    if (!prefs.contains(e.target)) prefs.open = false;
+  });
+  prefs.addEventListener('focusout', e => {
+    if (e.relatedTarget && !prefs.contains(e.relatedTarget)) prefs.open = false;
+  });
+  prefs.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      prefs.open = false;
+      prefs.querySelector('summary').focus();
+    }
+  });
 
   const largeButton = document.getElementById('large-text');
   const setLarge = (large) => {
@@ -115,6 +130,17 @@
   const tocList = document.getElementById('toc-list');
   const headings = mainEl ? Array.from(mainEl.querySelectorAll('h2[id], h3[id]')) : [];
   const tocLinks = new Map();
+  const chapters = headings.filter(h => h.tagName === 'H2');
+  const levels = document.getElementById('toc-levels');
+  const hasLevels = chapters.length > 0 && chapters.length < headings.length;
+  let compact = hasLevels && headings.length > 8;
+  const setLevels = () => {
+    levels.hidden = !hasLevels;
+    levels.textContent = compact ? '显示小节' : '隐藏小节';
+    levels.setAttribute('aria-expanded', String(!compact));
+    tocList.classList.toggle('compact', compact);
+  };
+  setLevels();
 
   if (tocList && headings.length > 0) {
     const frag = document.createDocumentFragment();
@@ -148,27 +174,35 @@
     if (!id || id === activeId) return;
     if (activeId && tocLinks.has(activeId)) {
       tocLinks.get(activeId).classList.remove('is-active');
+      tocLinks.get(activeId).removeAttribute('aria-current');
     }
     activeId = id;
     const link = tocLinks.get(id);
     if (link) {
       link.classList.add('is-active');
-      link.scrollIntoView({ block: 'nearest' });
+      link.setAttribute('aria-current', 'location');
+      const panel = document.getElementById('toc-sidebar');
+      const bounds = link.getBoundingClientRect();
+      const area = panel.getBoundingClientRect();
+      if (bounds.top < area.top || bounds.bottom > area.bottom) {
+        panel.scrollTop += bounds.top - area.top - 40;
+      }
     }
   };
 
   const syncScrollSpy = () => {
-    if (headings.length === 0) return;
+    const visible = compact ? chapters : headings;
+    if (visible.length === 0) return;
     const threshold = 112;
     const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
     if (nearBottom) {
-      setActiveHeading(headings[headings.length - 1].id);
+      setActiveHeading(visible[visible.length - 1].id);
       return;
     }
-    let current = headings[0].id;
-    for (let i = 0; i < headings.length; i += 1) {
-      if (headings[i].getBoundingClientRect().top <= threshold) {
-        current = headings[i].id;
+    let current = visible[0].id;
+    for (let i = 0; i < visible.length; i += 1) {
+      if (visible[i].getBoundingClientRect().top <= threshold) {
+        current = visible[i].id;
       } else {
         break;
       }
@@ -176,6 +210,12 @@
     setActiveHeading(current);
   };
   syncScrollSpy();
+
+  levels.addEventListener('click', () => {
+    compact = !compact;
+    setLevels();
+    syncScrollSpy();
+  });
 
   const resumeId = safeGet('resume:' + docId);
   if (tocLinks.has(resumeId)) {
@@ -226,10 +266,8 @@
     }
   });
 
-  /* 4. Topbar Scroll Progress & Sticky Title */
+  /* 4. Reading progress */
   const progressBar = document.getElementById('read-progress');
-  const topbarTitle = document.getElementById('topbar-title');
-  const h1 = document.querySelector('.doc-header h1');
   let scrollTick = false;
 
   const updateScrollUI = () => {
@@ -240,9 +278,6 @@
     if (progressBar) {
       progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
-    if (topbarTitle && h1) {
-      topbarTitle.classList.toggle('is-visible', h1.getBoundingClientRect().bottom < 56);
-    }
     syncScrollSpy();
   };
 
@@ -252,6 +287,7 @@
       requestAnimationFrame(updateScrollUI);
     }
   }, { passive: true });
+  new ResizeObserver(updateScrollUI).observe(mainEl);
   updateScrollUI();
 
   /* 5. Expand / Collapse All Evidence Details */

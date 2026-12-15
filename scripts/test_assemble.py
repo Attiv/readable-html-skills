@@ -14,6 +14,26 @@ class DocumentChecks(unittest.TestCase):
         for word in ('重复 id', 'data-label', '#none'):
             self.assertIn(word, messages)
 
+    def test_embedded_cover_and_default_style(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "demo.html"
+            cover = Path(tmp) / "demo.png"
+            cover.write_bytes(b"\x89PNG\r\n\x1a\n")
+            subprocess.run([
+                sys.executable, str(Path(__file__).with_name("assemble.py")),
+                "--title", "示例", "--body", "-", "--out", str(out),
+                "--cover", str(cover), "--cover-alt", '人物 "A"',
+            ], input="", text=True, check=True)
+            page = out.read_text(encoding="utf-8")
+            self.assertIn('data-style="clear"', page)
+            self.assertIn('alt="人物 &quot;A&quot;"', page)
+            self.assertIn('src="data:image/png;base64,iVBORw0KGgo="', page)
+
 
 if __name__ == "__main__":
     unittest.main()

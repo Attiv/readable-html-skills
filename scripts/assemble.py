@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import re
 import sys
@@ -125,7 +126,9 @@ def main() -> int:
     parser.add_argument("--meta-html", default="", help="Raw HTML for .doc-meta (overrides --meta)")
     parser.add_argument("--footer", default="", help="Optional footer text (left side)")
     parser.add_argument("--footer-right", default="", help="Optional footer text (right side)")
-    parser.add_argument("--style", choices=("paper", "tech"), default="paper", help="Default visual style")
+    parser.add_argument("--style", choices=("clear", "paper", "tech"), default="clear", help="Default visual style")
+    parser.add_argument("--cover", type=Path, help="Local PNG, JPEG or WebP illustration")
+    parser.add_argument("--cover-alt", default="", help="Alternative text for an informative illustration")
     parser.add_argument("--body", required=True, help="Path to body HTML fragment, or '-' for stdin")
     parser.add_argument("--out", required=True, help="Output standalone HTML path")
     parser.add_argument("--no-lint", action="store_true", help="Skip readability warnings")
@@ -139,6 +142,14 @@ def main() -> int:
         body_html = sys.stdin.read()
     else:
         body_html = Path(args.body).read_text(encoding="utf-8")
+
+    cover_html = ""
+    if args.cover:
+        mime = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}.get(args.cover.suffix.lower())
+        if not mime or not args.cover.is_file():
+            parser.error("--cover requires a local PNG, JPEG or WebP file")
+        data = base64.b64encode(args.cover.read_bytes()).decode("ascii")
+        cover_html = f'<img class="doc-cover" alt="{html.escape(args.cover_alt)}" src="data:image/{mime};base64,{data}">'
 
     if args.lead_html:
         lead_html = f'<p class="doc-lead">{args.lead_html}</p>'
@@ -163,6 +174,7 @@ def main() -> int:
         .replace("{{JS}}", js)
         .replace("{{LEAD_HTML}}", lead_html)
         .replace("{{META_HTML}}", meta_html)
+        .replace("{{COVER_HTML}}", cover_html)
         .replace("{{BODY_HTML}}", body_html.strip())
         .replace("{{FOOTER_HTML}}", footer_html)
     )

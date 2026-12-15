@@ -1,6 +1,6 @@
 # 语义组件速查手册（readable-html）
 
-所有组件均为纯语义 HTML + `assets/theme.css` 内置样式，零外部依赖，自适应浅色/深色与 `paper` / `tech` 双风格。
+所有组件均为纯语义 HTML + `assets/theme.css` 内置样式，零外部依赖，自适应浅色/深色与 `clear`、`paper`、`tech` 三种版式。
 
 ## 1. 章节骨架（`section.section`）
 

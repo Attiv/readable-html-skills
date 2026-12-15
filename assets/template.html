@@ -21,23 +21,39 @@
           <path d="M2.5 4h11M2.5 8h11M2.5 12h7.5"/>
         </svg>
       </button>
-      <span id="topbar-title" class="topbar-title">{{TITLE}}</span>
+      <a href="#top" class="doc-home" aria-label="回到文档顶部">
+        <svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32">
+          <rect width="32" height="32" rx="9" fill="currentColor"/>
+          <path d="M6 8q6-1 9 2v15q-3-3-9-2zm20 0q-6-1-9 2v15q3-3 9-2z" fill="white"/>
+        </svg>
+        <span class="topbar-title">{{TITLE}}</span>
+      </a>
     </div>
 
     <div class="topbar-actions">
-      <button type="button" id="expand-all" class="text-btn hide-xs" aria-pressed="false">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4.5 6 8 2.5 11.5 6M4.5 10 8 13.5 11.5 10"/>
-        </svg>
-        <span class="btn-label">展开细节</span>
-      </button>
+      <details class="reader-prefs">
+        <summary aria-label="阅读设置">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path d="M2 7h5m5 0h10M2 17h10m5 0h5"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>
+          </svg>
+          <span>阅读设置</span>
+        </summary>
+        <div class="prefs-panel">
+          <div class="segmented" role="group" aria-label="版式风格">
+            <button type="button" data-set-style="clear" aria-pressed="true">清透</button>
+            <button type="button" data-set-style="paper" aria-pressed="false">暖纸</button>
+            <button type="button" data-set-style="tech" aria-pressed="false">文档</button>
+          </div>
 
-      <div class="segmented" role="group" aria-label="版式风格">
-        <button type="button" data-set-style="paper" aria-pressed="true">暖纸</button>
-        <button type="button" data-set-style="tech" aria-pressed="false">文档</button>
-      </div>
-
-      <button type="button" id="large-text" class="text-btn" aria-pressed="false">大字</button>
+          <button type="button" id="large-text" class="text-btn" aria-pressed="false">大字</button>
+          <button type="button" id="expand-all" class="text-btn" aria-pressed="false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4.5 6 8 2.5 11.5 6M4.5 10 8 13.5 11.5 10"/>
+            </svg>
+            <span class="btn-label">展开细节</span>
+          </button>
+        </div>
+      </details>
       <button type="button" id="theme-toggle" class="icon-btn" aria-label="切换深浅模式" title="切换深浅模式">
         <svg class="ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z"/>
@@ -65,6 +81,7 @@
   <aside id="toc-sidebar" class="toc-sidebar" aria-label="文档目录">
     <div class="toc-drawer-head">
       <span class="toc-heading">目录</span>
+      <button type="button" id="toc-levels" hidden aria-expanded="false" aria-controls="toc-list">显示小节</button>
       <button type="button" id="toc-close" class="icon-btn toc-close" aria-label="关闭目录">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
           <path d="M4 4l8 8M12 4l-8 8"/>
@@ -82,9 +99,12 @@
 
   <main id="main" class="doc">
     <header id="top" class="doc-header">
-      <h1>{{TITLE}}</h1>
-      {{LEAD_HTML}}
-      {{META_HTML}}
+      <div class="header-text">
+        <h1>{{TITLE}}</h1>
+        {{LEAD_HTML}}
+        {{META_HTML}}
+      </div>
+      {{COVER_HTML}}
     </header>
 
     {{BODY_HTML}}
