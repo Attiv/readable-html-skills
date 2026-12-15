@@ -1,7 +1,10 @@
 (() => {
   const root = document.documentElement;
   const storageKeyPrefix = 'readable-html:';
-  const docId = (document.title || 'doc').trim().slice(0, 64);
+  const mainEl = document.getElementById('main');
+  let version = 0;
+  for (const ch of mainEl.textContent) version = (Math.imul(31, version) + ch.codePointAt(0)) | 0;
+  const docId = location.pathname + ':' + version;
 
   const safeGet = (k) => {
     try { return localStorage.getItem(storageKeyPrefix + k); } catch { return null; }
@@ -86,9 +89,30 @@
     });
   }
 
+  const largeButton = document.getElementById('large-text');
+  const setLarge = (large) => {
+    root.toggleAttribute('data-large', large);
+    largeButton.setAttribute('aria-pressed', String(large));
+  };
+  setLarge(safeGet('large') === 'true');
+  largeButton.addEventListener('click', () => {
+    setLarge(!root.hasAttribute('data-large'));
+    safeSet('large', String(root.hasAttribute('data-large')));
+  });
+
+  document.querySelectorAll('.bars').forEach((chart) => {
+    const items = Array.from(chart.querySelectorAll('data'));
+    const values = items.map(item => Number(item.value));
+    const max = Number(chart.dataset.max || Math.max(...values));
+    if (!Number.isFinite(max) || max <= 0 || values.some(v => !Number.isFinite(v) || v < 0 || v > max)) return;
+    items.forEach((item, i) => {
+      const row = item.closest('div');
+      if (row && chart.contains(row)) row.style.setProperty('--share', 100 * values[i] / max + '%');
+    });
+  });
+
   /* 2. Auto-build TOC + ScrollSpy + Reading Time */
   const tocList = document.getElementById('toc-list');
-  const mainEl = document.getElementById('main');
   const headings = mainEl ? Array.from(mainEl.querySelectorAll('h2[id], h3[id]')) : [];
   const tocLinks = new Map();
 
@@ -153,27 +177,46 @@
   };
   syncScrollSpy();
 
+  const resumeId = safeGet('resume:' + docId);
+  if (tocLinks.has(resumeId)) {
+    const resume = document.createElement('a');
+    resume.href = '#' + resumeId;
+    resume.textContent = '继续阅读 · ' + tocLinks.get(resumeId).textContent;
+    resume.className = 'toc-link';
+    tocList.before(resume);
+  }
+  window.addEventListener('pagehide', () => {
+    if (activeId) safeSet('resume:' + docId, window.scrollY > 112 ? activeId : '');
+  });
+
   /* 3. Mobile TOC Drawer */
   const drawer = document.getElementById('toc-sidebar');
   const backdrop = document.getElementById('toc-backdrop');
   const openBtn = document.getElementById('toc-open');
   const closeBtn = document.getElementById('toc-close');
 
+  const wide = window.matchMedia('(min-width: 1060px)');
   const setDrawer = (open) => {
     if (!drawer || !backdrop) return;
     drawer.classList.toggle('is-open', open);
     backdrop.classList.toggle('is-open', open);
     if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
     document.body.style.overflow = open ? 'hidden' : '';
-    if (open && closeBtn) closeBtn.focus();
+    drawer.inert = !open && !wide.matches;
+    mainEl.inert = open;
+    document.querySelector('.topbar').inert = open;
+    if (open) closeBtn.focus();
+    else if (!wide.matches && drawer.contains(document.activeElement)) openBtn.focus();
   };
 
+  setDrawer(false);
+  wide.addEventListener('change', () => setDrawer(false));
   if (openBtn) openBtn.addEventListener('click', () => setDrawer(true));
   if (closeBtn) closeBtn.addEventListener('click', () => setDrawer(false));
   if (backdrop) backdrop.addEventListener('click', () => setDrawer(false));
-  if (tocList) {
-    tocList.addEventListener('click', (e) => {
-      if (e.target.closest('a') && window.innerWidth < 1060) setDrawer(false);
+  if (drawer) {
+    drawer.addEventListener('click', (e) => {
+      if (e.target.closest('a') && !wide.matches) setDrawer(false);
     });
   }
   document.addEventListener('keydown', (e) => {
@@ -322,6 +365,7 @@
     const key = `checks:${docId}:${listIdx}`;
     let saved = [];
     try { saved = JSON.parse(safeGet(key) || '[]'); } catch { saved = []; }
+    if (!Array.isArray(saved)) saved = [];
 
     const syncChecks = () => {
       let doneCount = 0;

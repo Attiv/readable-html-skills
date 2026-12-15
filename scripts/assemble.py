@@ -17,7 +17,9 @@ import argparse
 import html
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = SKILL_DIR / "assets"
@@ -45,18 +47,44 @@ def build_meta_html(pairs: list[str]) -> str:
     return '<dl class="doc-meta">\n        ' + "\n        ".join(items) + "\n      </dl>"
 
 
-def lint_body(body_html: str) -> list[str]:
-    """Run lightweight readability & craft-floor checks on body markup."""
-    warnings: list[str] = []
+class StructureCheck(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+        self.targets = set()
+        self.card_depth = 0
+        self.warnings = []
 
-    h_without_id = [
-        m for m in re.finditer(r"<h([23])([^>]*)>(.*?)</h\1>", body_html, re.S)
-        if not re.search(r"\bid=", m.group(2)) and "subhead" not in m.group(2)
-    ]
-    if h_without_id:
-        warnings.append(
-            f"{len(h_without_id)} 个 h2/h3 缺少 id 属性，将不会出现在左侧自动目录中。"
-        )
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        ident = attrs.get("id")
+        if ident:
+            if ident in self.ids:
+                self.warnings.append(f"重复 id：{ident}")
+            self.ids.add(ident)
+        elif tag in ("h2", "h3") and "subhead" not in classes:
+            self.warnings.append(f"第 {self.getpos()[0]} 行的 {tag} 缺少 id，无法生成目录链接。")
+        href = attrs.get("href") or ""
+        if tag == "a" and href.startswith("#") and len(href) > 1:
+            self.targets.add(unquote(href[1:]))
+        if tag == "div" and (self.card_depth or "responsive-cards" in classes):
+            self.card_depth += 1
+        if tag == "td" and self.card_depth and "col-key" not in classes and not attrs.get("data-label"):
+            self.warnings.append(f"第 {self.getpos()[0]} 行的手机表格单元格缺少 data-label。")
+
+    def handle_endtag(self, tag):
+        if tag == "div" and self.card_depth:
+            self.card_depth -= 1
+
+
+def lint_body(body_html: str, output: str = "") -> list[str]:
+    check = StructureCheck()
+    check.feed(output or body_html)
+    check.close()
+    warnings = check.warnings
+    for target in sorted(check.targets - check.ids):
+        warnings.append(f"文内链接无目标：#{target}")
 
     long_cells = 0
     for cell in re.findall(r"<td[^>]*>(.*?)</td>", body_html, re.S):
@@ -91,7 +119,7 @@ def main() -> int:
         description="Assemble a self-contained readable HTML file from body markup."
     )
     parser.add_argument("--title", required=True, help="Document title (h1 and <title>)")
-    parser.add_argument("--lead", default="", help="Optional lead summary paragraph (plain text or inline HTML)")
+    parser.add_argument("--lead", default="", help="Optional lead summary paragraph (plain text)")
     parser.add_argument("--lead-html", default="", help="Raw HTML inside .doc-lead (overrides --lead)")
     parser.add_argument("--meta", action="append", default=[], help="Metadata pair in Key=Value form (repeatable)")
     parser.add_argument("--meta-html", default="", help="Raw HTML for .doc-meta (overrides --meta)")
@@ -145,7 +173,7 @@ def main() -> int:
 
     print(f"Wrote {out_path} ({len(output.encode('utf-8')):,} bytes, style={args.style})")
     if not args.no_lint:
-        for w in lint_body(body_html):
+        for w in lint_body(body_html, output):
             print(f"[readability] {w}", file=sys.stderr)
     return 0
 

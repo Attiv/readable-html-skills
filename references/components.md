@@ -13,7 +13,7 @@
 </section>
 ```
 
-## 2. 状态总览表 + 交互筛选条（技术评审 / Q&A 必备）
+## 2. 状态总览表 + 交互筛选条（多状态评审按需使用）
 
 用 `data-filter-group` 绑定总览表 `id`，每行用 `data-status` 声明状态值（空格分隔支持多态）。`reader.js` 自动计算各状态计数并绑定筛选。
 
@@ -206,7 +206,7 @@ HAVING max(列) IS NOT NULL;</code></pre>
 
 ## 9. 可勾选待办清单（`.action-list`）
 
-`reader.js` 会自动按文档标题持久化勾选状态到 `localStorage`，并同步 `.action-progress` 计数。
+`reader.js` 会自动按文档路径和正文版本持久化勾选状态到 `localStorage`，并同步 `.action-progress` 计数。
 
 ```html
 <div class="action-head">
@@ -225,4 +225,33 @@ HAVING max(列) IS NOT NULL;</code></pre>
     </label>
   </li>
 </ul>
+```
+
+## 10. 自适应流程图
+
+每步一项动作，正文保留可供朗读的有序列表。容器窄时转成纵向。建议每图 2–4 步，复杂流程按阶段拆开。
+
+```html
+<figure class="diagram">
+  <ol class="flow">
+    <li><strong>客户提问</strong>留下机型</li>
+    <li><strong>销售核对</strong>检查适配性</li>
+    <li><strong>双方确认</strong>约定试饮时段</li>
+  </ol>
+  <figcaption>示例流程中，确认机型后才能约试饮。</figcaption>
+</figure>
+```
+
+## 11. 同单位横向条形图
+
+每行用 data 的 value 放不带单位的非负数，文本显示实际数值及单位。默认以最大值为满宽，百分比用 data-max="100"。零值保留文字。负值、不同单位或需要双轴时改用表格或专门的 SVG。修改数值后同步核对文本。
+
+```html
+<figure class="diagram">
+  <dl class="bars">
+    <div><dt>原来</dt><dd><data value="8">8 分钟</data></dd></div>
+    <div><dt>辅助后</dt><dd><data value="5">5 分钟</data></dd></div>
+  </dl>
+  <figcaption>假设示例中，每封邮件节约 3 分钟，已计入人工审核。</figcaption>
+</figure>
 ```
