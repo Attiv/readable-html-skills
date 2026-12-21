@@ -15,7 +15,7 @@
 
 ## 2. 状态总览表 + 交互筛选条（多状态评审按需使用）
 
-用 `data-filter-group` 绑定总览表 `id`，每行用 `data-status` 声明状态值（空格分隔支持多态）。`reader.js` 自动计算各状态计数并绑定筛选。
+用 `data-filter-group` 绑定总览表 `id`，每行用 `data-status` 声明状态值（空格分隔支持多态）。`reader.js` 自动计算各状态计数并绑定筛选。保留“全部”按钮，搜索定位到隐藏行时会用它恢复结果。打印始终展示全部记录。
 
 ```html
 <div class="filter-bar" data-filter-group="summary-table" role="group" aria-label="按状态筛选">
@@ -185,11 +185,11 @@ HAVING max(列) IS NOT NULL;</code></pre>
 
 ## 8. 内联 SVG 架构 / 流程图（`figure.diagram`）
 
-下面的假设示例回答“设备从哪里收到指令，又把结果发给谁”。用主题的 `.dg-*` 样式，给每幅图的 marker 唯一 id，避免同页多图互相引用。图注写出等价路径，窄屏不必依赖横向滚动来理解关系。
+下面的假设示例回答“设备从哪里收到指令，又把结果发给谁”。用主题的 `.dg-*` 样式，给每幅图的 marker 唯一 id，避免同页多图互相引用。图注写出等价路径，窄屏不必依赖横向滚动来理解关系。保留 viewBox，直接放在 `figure.diagram` 下即可放大。把需要解释的节点包在链接中，目标放在图外，图注保留同一入口。复杂图在手机上还要配分步文字或局部图。
 
 ```html
 <figure class="diagram">
-  <svg viewBox="0 0 600 222" role="img" aria-label="平台内的业务服务经消息服务下发指令，现场设备直接回报执行结果">
+  <svg viewBox="0 0 600 222" role="group" aria-label="平台内的业务服务经消息服务下发指令，现场设备直接回报执行结果">
     <defs>
       <marker id="device-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
         <path d="M0 0 8 4 0 8Z" fill="var(--ink-2)"/>
@@ -201,9 +201,11 @@ HAVING max(列) IS NOT NULL;</code></pre>
       <rect class="dg-accent" x="22" y="54" width="120" height="68" rx="10"/>
       <text class="dg-title" x="82" y="82">业务服务</text>
       <text class="dg-sub" x="82" y="102">记录任务</text>
-      <rect class="dg-box" x="242" y="54" width="120" height="68" rx="10"/>
-      <text class="dg-title" x="302" y="82">消息服务</text>
-      <text class="dg-sub" x="302" y="102">转发指令</text>
+      <a href="#broker" aria-label="查看消息服务职责">
+        <rect class="dg-box" x="242" y="54" width="120" height="68" rx="10"/>
+        <text class="dg-title" x="302" y="82">消息服务</text>
+        <text class="dg-sub" x="302" y="102">转发指令</text>
+      </a>
       <rect class="dg-box" x="474" y="54" width="120" height="68" rx="10"/>
       <text class="dg-title" x="534" y="82">现场设备</text>
       <text class="dg-sub" x="534" y="102">执行任务</text>
@@ -217,23 +219,27 @@ HAVING max(列) IS NOT NULL;</code></pre>
       <path d="M534 122V194H82V125"/>
     </g>
   </svg>
-  <figcaption>假设示例中，业务服务通过消息服务给设备下发指令。设备直接向业务服务回报结果，收到回报后才能确认执行情况。</figcaption>
+  <figcaption>假设示例中，业务服务通过<a href="#broker">消息服务</a>给设备下发指令。设备直接向业务服务回报结果，收到回报后才能确认执行情况。</figcaption>
 </figure>
+<details class="evidence" id="broker">
+  <summary>消息服务能确认设备已执行吗？</summary>
+  <p>消息服务负责接收并转发指令。设备执行后，业务服务还要按任务编号核对结果。</p>
+</details>
 ```
 
 ## 9. 可勾选待办清单（`.action-list`）
 
-`reader.js` 会自动按文档路径和正文版本持久化勾选状态到 `localStorage`，并同步 `.action-progress` 计数。
+`reader.js` 按文档、清单和任务标识在浏览器本地保存勾选状态，并同步 `.action-progress` 计数。给列表和每个复选框指定稳定且唯一的 id。未指定时会参考章节和标签文字，同名项目顺序改变时可能匹配错误。
 
 ```html
 <div class="action-head">
   <span class="muted">按执行优先级排列，可勾选记录落实进度（保存在本机浏览器）</span>
   <span class="action-progress"></span>
 </div>
-<ul class="action-list">
+<ul class="action-list" id="shutdown-checks">
   <li>
     <label class="action-row">
-      <input type="checkbox">
+      <input type="checkbox" id="shutdown-retry">
       <span class="action-text">
         <strong>补齐 api 优雅停机与 iot-service 待补发落库</strong>
         <span class="action-sub">监听 SIGTERM / SIGINT 调用 kernel.close()，保存限流窗口未发指令</span>
@@ -271,4 +277,70 @@ HAVING max(列) IS NOT NULL;</code></pre>
   </dl>
   <figcaption>假设示例中，每封邮件节约 3 分钟，已计入人工审核。</figcaption>
 </figure>
+```
+
+## 12. 界面原图、讲解定位与版本对照
+
+给单张图包一层 figure 即可。两张图要一起看时才加 `.compare`，在窄屏上会按正文顺序排列。每张图下写出结论和版本。使用本地样图，避免在界面上泄露客户信息。
+
+```html
+<div class="compare">
+  <figure id="before">
+    <img src="before.png" alt="原版设备列表只有在线状态">
+    <figcaption>原版只能判断设备是否联机。</figcaption>
+  </figure>
+  <figure id="after">
+    <img src="after.png" alt="新版把连接和内容同步分为两列">
+    <figcaption>改版设想中，在线但下载失败的设备也能被发现。</figcaption>
+  </figure>
+</div>
+<p><a href="#after" data-region="42,25,50,18">对照这两列</a>，先判断应该查连接还是下载记录。</p>
+```
+
+`data-region` 依次为左边距、上边距、宽和高，四个值均为原图尺寸的百分数。按实际图片换算，左边距加宽度、上边距加高度都不能超过 100。例图宽 1000、高 500 时，上述区域从 (420, 125) 开始，宽 500、高 90。链接目标为对应 figure 或图片的 id。禁用脚本时链接仍指向原图。独立图片可写 `<img data-zoom …>`，小图标和装饰图用 `data-no-zoom` 排除。
+
+## 13. 并行路线与故障分支
+
+有起止日期、工期可比时，可用内联 SVG 甘特图。所有泳道使用同一日期轴，条形宽度按实际天数计算。只有里程碑时按阶段展示各条工作线，明确汇合条件。以下日期和任务为假设示例。
+
+```html
+<div class="table-wrap responsive-cards">
+  <table>
+    <thead><tr><th>时间</th><th>研发</th><th>客服</th><th>验收条件</th></tr></thead>
+    <tbody>
+      <tr><td class="col-key">一月</td><td data-label="研发">上报下载结果</td>
+        <td data-label="客服">整理故障样本</td><td data-label="验收条件">样本可定位到同一任务编号</td></tr>
+      <tr><td class="col-key">二月</td><td data-label="研发">展示同步状态</td>
+        <td data-label="客服">复核异常设备</td><td data-label="验收条件">按一月样本复现再试点</td></tr>
+    </tbody>
+  </table>
+</div>
+```
+
+排障时按可以核对的事实分支。示例假设设备支持下载回执。
+
+```html
+<p>先用任务编号查下载回执。</p>
+<ul>
+  <li>已完成。再核对实际播放的节目版本和时间。</li>
+  <li>失败。根据错误码检查素材地址或存储空间。</li>
+  <li>没有回执。确认任务是否已送达，暂时保留原因未知。</li>
+</ul>
+```
+
+## 14. 可调参数与静态算例
+
+先给出默认值、单位和公式，打印时保留文字。脚本仅使用当前页面的数据。多处复用时给输入框换用不同的 id。
+
+```html
+<p>假设每封节约 3 分钟，每周处理 120 封，则每周节约 120 × 3 ÷ 60 = 6 小时。</p>
+<label>每周邮件数 <input id="weekly-mails" type="range" min="0" max="600" step="20" value="120"></label>
+<output for="weekly-mails">120 封，节约 6 小时</output>
+<script>
+  document.getElementById('weekly-mails').addEventListener('input', e => {
+    const n = e.target.valueAsNumber;
+    document.querySelector('output[for="weekly-mails"]').textContent =
+      n + ' 封，节约 ' + (n * 3 / 60) + ' 小时';
+  });
+</script>
 ```

@@ -1,6 +1,10 @@
+import subprocess
+import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from assemble import lint_body
+from assemble import InlineImages, lint_body
 
 
 class DocumentChecks(unittest.TestCase):
@@ -15,11 +19,6 @@ class DocumentChecks(unittest.TestCase):
             self.assertIn(word, messages)
 
     def test_embedded_cover_and_default_style(self):
-        import subprocess
-        import sys
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-
         with TemporaryDirectory() as tmp:
             out = Path(tmp) / "demo.html"
             cover = Path(tmp) / "demo.png"
@@ -33,6 +32,46 @@ class DocumentChecks(unittest.TestCase):
             self.assertIn('data-style="clear"', page)
             self.assertIn('alt="人物 &quot;A&quot;"', page)
             self.assertIn('src="data:image/png;base64,iVBORw0KGgo="', page)
+
+    def test_body_images_and_preserved_examples(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / '图 A&B.png').write_bytes(b'123')
+            fragment = root / 'body.html'
+            fragment.write_text("""<p>代码 {{FOOTER_HTML}}</p>
+<!-- <img src="skip.png"> --><IMG alt="src='skip.png'"
+  SRC='图%20A&amp;B.png'>
+<svg viewBox="0 0 10 10"><image href="图%20A&amp;B.png"/></svg>
+<a href="https://example.org/">来源</a>""", encoding="utf-8")
+            out = root / 'report.html'
+            cmd = [sys.executable, str(Path(__file__).with_name('assemble.py')),
+                   '--title', '示例', '--body', str(fragment), '--out', str(out)]
+            subprocess.run(cmd, check=True)
+            text = out.read_text(encoding='utf-8')
+            self.assertEqual(text.count('data:image/png;base64,MTIz'), 2)
+            self.assertIn('代码 {{FOOTER_HTML}}', text)
+            self.assertIn('alt="src=\'skip.png\'"', text)
+            self.assertIn('<a href="https://example.org/">', text)
+            fragment.write_text('<img src="missing.png">', encoding='utf-8')
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertEqual(out.read_text(encoding='utf-8'), text)
+
+    def test_image_boundaries(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / 'images'
+            folder.mkdir()
+            (root / 'outside.png').write_bytes(b'123')
+            (folder / 'link.png').symlink_to(root / 'outside.png')
+            for src in ['https://example.org/a.png', '//example.org/a.png',
+                        'missing.png', '../outside.png', 'link.png', 'file:///icon.png']:
+                with self.subTest(src=src), self.assertRaises(ValueError):
+                    InlineImages(folder, folder).embed(f'<img src="{src}">')
+            with self.assertRaises(ValueError):
+                InlineImages(folder, folder).embed('<source srcset="a.png 2x">')
+            markup = '<img src="data:image/png;base64,MTIz">'
+            self.assertEqual(InlineImages(folder, folder).embed(markup), markup)
+            self.assertEqual(InlineImages(folder, root).embed('<img src=../outside.png>'), markup)
 
 
 if __name__ == "__main__":

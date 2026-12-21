@@ -2,9 +2,11 @@
   const root = document.documentElement;
   const storageKeyPrefix = 'readable-html:';
   const mainEl = document.getElementById('main');
+  const docId = root.dataset.docId ? 'id:' + root.dataset.docId : 'path:' + location.pathname;
+  // Read older positional records only for the exact original document.
   let version = 0;
   for (const ch of mainEl.textContent) version = (Math.imul(31, version) + ch.codePointAt(0)) | 0;
-  const docId = location.pathname + ':' + version;
+  const legacyId = location.pathname + ':' + version;
 
   const safeGet = (k) => {
     try { return localStorage.getItem(storageKeyPrefix + k); } catch { return null; }
@@ -194,7 +196,8 @@
     const visible = compact ? chapters : headings;
     if (visible.length === 0) return;
     const threshold = 112;
-    const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+    const nearBottom = window.scrollY > 0 &&
+      window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
     if (nearBottom) {
       setActiveHeading(visible[visible.length - 1].id);
       return;
@@ -217,7 +220,7 @@
     syncScrollSpy();
   });
 
-  const resumeId = safeGet('resume:' + docId);
+  const resumeId = safeGet('resume:' + docId) ?? safeGet('resume:' + legacyId);
   if (tocLinks.has(resumeId)) {
     const resume = document.createElement('a');
     resume.href = '#' + resumeId;
@@ -335,7 +338,7 @@
         pills.forEach((p) => p.setAttribute('aria-pressed', String(p === pill)));
         rows.forEach((row) => {
           const statuses = (row.getAttribute('data-status') || '').split(/\s+/);
-          row.hidden = val !== 'all' && !statuses.includes(val);
+          row.classList.toggle('filtered-out', val !== 'all' && !statuses.includes(val));
         });
       });
     });
@@ -395,36 +398,245 @@
   });
 
   /* 8. Interactive Action Checklist with Persistence */
+  const occurrences = new Map();
   document.querySelectorAll('.action-list').forEach((list, listIdx) => {
     const checkboxes = Array.from(list.querySelectorAll('input[type="checkbox"]'));
     const progressEl = list.previousElementSibling && list.previousElementSibling.querySelector('.action-progress');
-    const key = `checks:${docId}:${listIdx}`;
-    let saved = [];
-    try { saved = JSON.parse(safeGet(key) || '[]'); } catch { saved = []; }
-    if (!Array.isArray(saved)) saved = [];
+    const scope = list.id || list.closest('section')?.querySelector('h2, h3')?.id || '';
+    let legacy;
+    try { legacy = JSON.parse(safeGet('checks:' + legacyId + ':' + listIdx)); } catch { /* invalid legacy state */ }
+    const keys = checkboxes.map(cb => {
+      const label = cb.labels?.[0] || cb.closest('.action-row');
+      const task = cb.id || cb.dataset.key || label?.textContent.trim().replace(/\s+/g, ' ') || '';
+      const key = JSON.stringify([docId, scope, task]);
+      const index = occurrences.get(key) || 0;
+      occurrences.set(key, index + 1);
+      return 'task:' + key + ':' + index;
+    });
 
     const syncChecks = () => {
       let doneCount = 0;
-      const state = checkboxes.map((cb) => {
+      checkboxes.forEach((cb) => {
         const row = cb.closest('.action-row');
         if (row) row.classList.toggle('is-done', cb.checked);
         if (cb.checked) doneCount += 1;
-        return cb.checked;
       });
-      safeSet(key, JSON.stringify(state));
       if (progressEl) {
         progressEl.textContent = `已完成 ${doneCount} / ${checkboxes.length}`;
       }
     };
 
     checkboxes.forEach((cb, i) => {
-      if (typeof saved[i] === 'boolean') cb.checked = saved[i];
-      cb.addEventListener('change', syncChecks);
+      const saved = safeGet(keys[i]);
+      if (saved !== null) cb.checked = saved === 'true';
+      else if (typeof legacy?.[i] === 'boolean') {
+        cb.checked = legacy[i];
+        safeSet(keys[i], String(cb.checked));
+      }
+      cb.addEventListener('change', () => {
+        safeSet(keys[i], String(cb.checked));
+        syncChecks();
+      });
     });
     syncChecks();
   });
 
-  /* 9. Print Button & Expand Details Before Printing */
+  /* In-document links and search both work through folded evidence. */
+  const reveal = (target) => {
+    for (let parent = target; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    const table = target.closest('tr.filtered-out')?.closest('table');
+    if (table) {
+      const group = Array.from(document.querySelectorAll('[data-filter-group]'))
+        .find(el => el.dataset.filterGroup === table.id);
+      group?.querySelector('[data-filter="all"]')?.click();
+    }
+    if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: 'center'});
+  };
+
+  const linkedElement = link => {
+    const href = link.getAttribute('href');
+    if (!href?.startsWith('#')) return null;
+    try { return document.getElementById(decodeURIComponent(href.slice(1))); }
+    catch { return null; }
+  };
+
+  document.querySelectorAll('#doc-search [data-close], #image-viewer [data-close]').forEach(button => {
+    button.addEventListener('click', () => button.closest('dialog').close());
+  });
+  const search = document.getElementById('doc-search');
+  const field = document.getElementById('search-query');
+  const results = document.getElementById('search-results');
+  const searchButton = document.getElementById('search-open');
+  searchButton.hidden = false;
+  searchButton.onclick = () => {
+    search.showModal();
+    field.select();
+    findMatches();
+  };
+  const findMatches = () => {
+    const query = field.value.trim().toLowerCase();
+    results.replaceChildren();
+    let count = 0;
+    if (query) {
+      const walker = document.createTreeWalker(mainEl, NodeFilter.SHOW_TEXT);
+      const found = new Set();
+      while (walker.nextNode()) {
+        if (!walker.currentNode.data.trim()) continue;
+        const el = walker.currentNode.parentElement;
+        if (el.closest('script, style, button, [aria-hidden="true"]')) continue;
+        const block = el.closest('h1,h2,h3,h4,p,li,td,th,pre,dt,dd,summary,figcaption,svg') || el;
+        if (found.has(block)) continue;
+        found.add(block);
+        const text = block.textContent.replace(/\s+/g, ' ').trim();
+        const index = text.toLowerCase().indexOf(query);
+        if (index < 0) continue;
+        count++;
+        if (count > 50) continue;
+        const button = document.createElement('button');
+        const mark = document.createElement('mark');
+        mark.textContent = text.slice(index, index + query.length);
+        button.append(index > 25 ? '…' : '', text.slice(Math.max(0, index - 25), index),
+          mark, text.slice(index + query.length, index + query.length + 60));
+        button.onclick = () => { search.close(); reveal(block); };
+        results.append(button);
+      }
+    }
+    document.getElementById('search-count').textContent = query
+      ? (count ? '找到 ' + count + ' 处' + (count > 50 ? '，显示前 50 处' : '') : '没有匹配内容')
+      : '输入关键词，按回车前往第一处结果';
+  };
+  field.addEventListener('input', findMatches);
+  field.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') results.firstElementChild?.click();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      search.close();
+    }
+  });
+
+  /* A single viewer for screenshots and inline diagrams. Regions use percentages. */
+  const viewer = document.getElementById('image-viewer');
+  const stage = document.getElementById('view-stage');
+  const canvas = document.getElementById('view-canvas');
+  const images = Array.from(mainEl.querySelectorAll('figure > img, figure.diagram > svg, img[data-zoom]'))
+    .filter(el => !el.closest('button, a, [data-no-zoom]'));
+  let current = 0;
+  let width, height, scale, fit, region;
+  const resizeView = (next, x = .5, y = .5) => {
+    scale = Math.max(fit, Math.min(Math.max(4, fit * 8), next));
+    canvas.style.width = width * scale + 'px';
+    canvas.style.height = height * scale + 'px';
+    stage.scrollLeft = width * scale * x - stage.clientWidth / 2;
+    stage.scrollTop = height * scale * y - stage.clientHeight / 2;
+    viewer.querySelector('[data-view="out"]').disabled = scale <= fit;
+  };
+  const fitView = () => {
+    if (!viewer.open) return;
+    fit = Math.min(stage.clientWidth / width, stage.clientHeight / height, images[current].viewBox ? 2 : 1);
+    if (!region) return resizeView(fit);
+    const [x, y, w, h] = region;
+    resizeView(Math.min(stage.clientWidth / (width * w), stage.clientHeight / (height * h)) * .85,
+      x + w / 2, y + h / 2);
+  };
+  const showImage = (index, annotation) => {
+    current = (index + images.length) % images.length;
+    const image = images[current];
+    const box = image.viewBox?.baseVal;
+    width = image.naturalWidth || box?.width || image.clientWidth || 1;
+    height = image.naturalHeight || box?.height || image.clientHeight || 1;
+    const copy = image.cloneNode(true);
+    // SVG markers and paint servers can keep referring to the original definitions.
+    copy.removeAttribute('id');
+    copy.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+    canvas.replaceChildren(copy);
+    region = annotation?.dataset.region.split(',').map(n => Number(n) / 100);
+    if (region) {
+      const [x, y, w, h] = region;
+      if (region.length === 4 && x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 && y + h <= 1) {
+        const outline = document.createElement('div');
+        outline.className = 'view-region';
+        Object.assign(outline.style, {
+          left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%',
+        });
+        canvas.append(outline);
+      } else region = null;
+    }
+    const caption = image.closest('figure')?.querySelector('figcaption');
+    document.getElementById('view-caption').textContent = annotation?.textContent ||
+      caption?.textContent || image.alt || image.getAttribute('aria-label') || '';
+    document.getElementById('view-index').textContent = (current + 1) + ' / ' + images.length;
+    if (!viewer.open) viewer.showModal();
+    fitView();
+  };
+  images.forEach((image, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'view-open';
+    button.textContent = '查看大图';
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.onclick = () => showImage(index);
+    image.after(button);
+    image.classList.add('zoomable');
+    image.addEventListener('click', e => {
+      if (!e.target.closest('a')) showImage(index);
+    });
+  });
+  document.addEventListener('click', e => {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const target = linkedElement(link);
+    if (!target || !mainEl.contains(target)) return;
+    if (link.hasAttribute('data-region')) {
+      const index = images.findIndex(img => img === target || img.parentElement === target);
+      if (index >= 0) {
+        e.preventDefault();
+        showImage(index, link);
+        return;
+      }
+    }
+    if (link.closest('svg') || target.closest('details:not([open]), tr.filtered-out')) {
+      e.preventDefault();
+      if (viewer.open) viewer.close();
+      reveal(target);
+    }
+  });
+  const changeView = command => {
+    if (command === 'prev' || command === 'next') return showImage(current + (command === 'next' ? 1 : -1));
+    region = null;
+    if (command === 'fit') return fitView();
+    const center = (scroll, size, total) => total <= size ? .5 : (scroll + size / 2) / total;
+    resizeView(scale * (command === 'in' ? 1.5 : 1 / 1.5),
+      center(stage.scrollLeft, stage.clientWidth, width * scale),
+      center(stage.scrollTop, stage.clientHeight, height * scale));
+  };
+  viewer.querySelectorAll('[data-view]').forEach(btn => {
+    if (images.length < 2 && ['next', 'prev'].includes(btn.dataset.view)) btn.hidden = true;
+    btn.onclick = () => changeView(btn.dataset.view);
+  });
+  viewer.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const cmd = {ArrowLeft:'prev', ArrowRight:'next', '+':'in', '=':'in', '-':'out', '0':'fit'}[e.key];
+    if (cmd) { e.preventDefault(); changeView(cmd); }
+  });
+  viewer.onclose = () => { if (!viewer.open) canvas.replaceChildren(); };
+  window.addEventListener('resize', fitView);
+  stage.onpointerdown = e => {
+    if (e.pointerType !== 'mouse' || e.button || e.target.closest('a')) return;
+    stage.setPointerCapture(e.pointerId);
+    const x = stage.scrollLeft + e.clientX, y = stage.scrollTop + e.clientY;
+    stage.onpointermove = move => {
+      stage.scrollLeft = x - move.clientX;
+      stage.scrollTop = y - move.clientY;
+    };
+  };
+  stage.onlostpointercapture = () => { stage.onpointermove = null; };
+
+  /* Print Button & Expand Details Before Printing */
   const printBtn = document.getElementById('print-btn');
   if (printBtn) {
     printBtn.addEventListener('click', () => window.print());

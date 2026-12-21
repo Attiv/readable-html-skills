@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="zh-CN" data-style="{{STYLE}}">
+<html lang="zh-CN" data-style="{{STYLE}}" data-doc-id="{{DOC_ID}}">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f7f5f0">
@@ -31,6 +32,11 @@
     </div>
 
     <div class="topbar-actions">
+      <button type="button" class="icon-btn" id="search-open" aria-label="搜索全文" title="搜索全文" aria-haspopup="dialog" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+        </svg>
+      </button>
       <details class="reader-prefs">
         <summary aria-label="阅读设置">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
@@ -112,6 +118,29 @@
     {{FOOTER_HTML}}
   </main>
 </div>
+
+<dialog id="doc-search" aria-label="搜索全文">
+  <div class="dialog-tools">
+    <input type="search" id="search-query" aria-label="搜索全文" placeholder="搜索正文、图注和折叠内容" autofocus>
+    <button type="button" class="text-btn" data-close>关闭</button>
+  </div>
+  <div role="status" id="search-count"></div>
+  <div id="search-results"></div>
+</dialog>
+
+<dialog id="image-viewer" aria-label="查看大图">
+  <div class="dialog-tools">
+    <button type="button" class="icon-btn" data-view="prev" aria-label="上一张">‹</button>
+    <span id="view-index"></span>
+    <button type="button" class="icon-btn" data-view="next" aria-label="下一张">›</button>
+    <button type="button" class="icon-btn" data-view="out" aria-label="缩小">−</button>
+    <button type="button" class="text-btn" data-view="fit">适应</button>
+    <button type="button" class="icon-btn" data-view="in" aria-label="放大">＋</button>
+    <button type="button" class="text-btn" data-close autofocus>关闭</button>
+  </div>
+  <div id="view-stage" tabindex="0" aria-label="大图，可拖动查看"><div id="view-canvas"></div></div>
+  <div role="status" id="view-caption"></div>
+</dialog>
 
 <script>
 {{JS}}

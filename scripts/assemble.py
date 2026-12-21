@@ -20,10 +20,68 @@ import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = SKILL_DIR / "assets"
+IMAGE_TYPES = {
+    ".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp",
+    ".gif": "gif", ".svg": "svg+xml", ".avif": "avif",
+}
+
+
+def image_uri(path: Path) -> str:
+    mime = IMAGE_TYPES.get(path.suffix.lower())
+    if not mime or not path.is_file():
+        raise ValueError(f"图片不存在或格式不支持，无法离线阅读：{path}")
+    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:image/{mime};base64,{data}"
+
+
+class InlineImages(HTMLParser):
+    """Only rewrite image URL attributes. Preserve SVG casing, scripts and code examples."""
+
+    attribute = re.compile(r'''([^\s"'<>/=]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)''')
+
+    def __init__(self, base: Path, root: Path):
+        super().__init__()
+        self.base = base
+        self.root = root.resolve()
+        self.replacements = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in ("img", "image", "source"):
+            return
+        if dict(attrs).get("srcset"):
+            raise ValueError("离线文档请用单张 img src 替代 srcset")
+        if tag == "source":
+            return
+        keys = ("src",) if tag == "img" else ("href", "xlink:href")
+        for match in self.attribute.finditer(self.get_starttag_text()):
+            if match[1].lower() not in keys:
+                continue
+            url = html.unescape(match[2].strip("'\"")).strip()
+            if url.lower().startswith("data:image/") or (tag == "image" and url.startswith("#")):
+                continue
+            parts = urlsplit(url)
+            if parts.scheme or parts.netloc or not parts.path:
+                raise ValueError(f"请先提供本地图片，不能内嵌：{url[:120]}")
+            path = (self.base / unquote(parts.path)).resolve()
+            if not path.is_relative_to(self.root):
+                raise ValueError(f"图片超出素材目录：{path}。可用 --asset-root 指定允许的目录")
+            row, col = self.getpos()
+            start = self.offsets[row - 1] + col
+            self.replacements.append((start + match.start(2), start + match.end(2), image_uri(path)))
+
+    def embed(self, markup: str) -> str:
+        self.offsets = [0] + [m.end() for m in re.finditer("\n", markup)]
+        self.feed(markup)
+        self.close()
+        output, start = [], 0
+        for left, right, uri in self.replacements:
+            output.extend((markup[start:left], f'"{uri}"'))
+            start = right
+        return "".join(output) + markup[start:]
 
 
 def build_meta_html(pairs: list[str]) -> str:
@@ -130,6 +188,8 @@ def main() -> int:
     parser.add_argument("--cover", type=Path, help="Local PNG, JPEG or WebP illustration")
     parser.add_argument("--cover-alt", default="", help="Alternative text for an informative illustration")
     parser.add_argument("--body", required=True, help="Path to body HTML fragment, or '-' for stdin")
+    parser.add_argument("--asset-root", type=Path, help="Allowed image directory (default: body directory or cwd for stdin)")
+    parser.add_argument("--doc-id", help="Stable reading and checklist key across edits and file renames")
     parser.add_argument("--out", required=True, help="Output standalone HTML path")
     parser.add_argument("--no-lint", action="store_true", help="Skip readability warnings")
     args = parser.parse_args()
@@ -144,12 +204,16 @@ def main() -> int:
         body_html = Path(args.body).read_text(encoding="utf-8")
 
     cover_html = ""
-    if args.cover:
-        mime = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}.get(args.cover.suffix.lower())
-        if not mime or not args.cover.is_file():
-            parser.error("--cover requires a local PNG, JPEG or WebP file")
-        data = base64.b64encode(args.cover.read_bytes()).decode("ascii")
-        cover_html = f'<img class="doc-cover" alt="{html.escape(args.cover_alt)}" src="data:image/{mime};base64,{data}">'
+    base = Path(args.body).resolve().parent if args.body != "-" else (args.asset_root or Path.cwd())
+    try:
+        if args.cover:
+            cover_html = f'<img class="doc-cover" alt="{html.escape(args.cover_alt)}" src="{image_uri(args.cover)}">'
+        body_html, args.lead_html, args.meta_html = (
+            InlineImages(base, args.asset_root or base).embed(fragment)
+            for fragment in (body_html, args.lead_html, args.meta_html)
+        )
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
 
     if args.lead_html:
         lead_html = f'<p class="doc-lead">{args.lead_html}</p>'
@@ -167,17 +231,12 @@ def main() -> int:
     else:
         footer_html = ""
 
-    output = (
-        template.replace("{{STYLE}}", args.style)
-        .replace("{{TITLE}}", html.escape(args.title))
-        .replace("{{CSS}}", css)
-        .replace("{{JS}}", js)
-        .replace("{{LEAD_HTML}}", lead_html)
-        .replace("{{META_HTML}}", meta_html)
-        .replace("{{COVER_HTML}}", cover_html)
-        .replace("{{BODY_HTML}}", body_html.strip())
-        .replace("{{FOOTER_HTML}}", footer_html)
+    values = dict(
+        STYLE=args.style, TITLE=html.escape(args.title), DOC_ID=html.escape(args.doc_id or ""),
+        CSS=css, JS=js, LEAD_HTML=lead_html, META_HTML=meta_html,
+        COVER_HTML=cover_html, BODY_HTML=body_html.strip(), FOOTER_HTML=footer_html,
     )
+    output = re.sub(r"{{([A-Z_]+)}}", lambda m: values[m[1]], template)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

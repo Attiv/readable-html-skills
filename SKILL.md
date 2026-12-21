@@ -1,11 +1,21 @@
 ---
 name: readable-html
-description: Create or improve offline single-file HTML reading documents, especially Chinese or bilingual research reports, illustrated explainers, comparisons, technical reviews, tutorials and decision summaries. Use for requests such as “做成 HTML 给我看”, “图解报告” or “整理成可离线阅读的网页”. For application interfaces or marketing landing pages use the relevant design workflow.
+description: Create or update a self-contained offline HTML reading document. Choose a reading structure, diagrams and interactions for Chinese or bilingual explainers, roadmaps, UI walkthroughs, decision reports, investigations and tutorials. Use for requests such as “做成 HTML 给我看”, “图解报告” or “把效果图和讲解放在一起”. For designing the product UI itself use the relevant design workflow.
 ---
 
 # 可离线阅读的 HTML 文档
 
 保留用户给定的事实、术语、链接和必要细节。先判断读者想解决什么问题，开头直接交代结论和适用范围。只把有助理解的信息放上首屏。
+
+## 先判断读者要做什么
+
+读者要做决定、看懂原理，还是照着操作？先找出最影响判断的事实和最难理解的关系，再决定结构。已有文档续写时，保留原有术语、章节锚点、任务标识和仍有效的配图。把新结论更新到对应位置，避免在末尾堆一份相互矛盾的补充。
+
+长文或复杂主题提供三种阅读深度，不必硬写时间标签或把同一段话重复三遍。
+
+- **约 30 秒抓重点。** 标题和导语说清结论、适用条件及下一步。全局图能帮助理解时，紧接导语放图。
+- **约 5 分钟看懂。** 让一个具体案例贯穿正文，沿着问题、原理、关键取舍和结果展开。目录能直接定位读者关心的问题。
+- **按需深入。** 把日志、推导、详细操作参数和补充证据放进有明确标题的 `details.evidence`。影响决策的限制、操作前提和不可逆后果始终可见。短回答可以只保留一层。
 
 ## 内容随任务变化
 
@@ -13,6 +23,10 @@ description: Create or improve offline single-file HTML reading documents, espec
 - 对比与决策：说明在什么条件下选哪项，用相同标准比较。数字注明单位、基准和成本假设。
 - 教程：给出起点、操作、可观察的成功标志和常见错误。仅有先后关系的步骤用编号。
 - 评审：有多项状态需要追踪时才用状态筛选和总览表。问题、结论、行动、证据按需组合。架构方案可附取舍记录。
+- 路线图以日期和交付物为主线。并行工作用分行时间轴或甘特图，写清依赖和汇合点。只有里程碑日期时不虚构工期。
+- 设计说明用同一对象串起多个页面。先展示完整界面，再让讲解链接到具体控件。比较新旧版时保持相同场景、缩放和视口，说明对操作的影响。界面语言和讲解语言分别遵循用户要求。
+- 故障诊断先给症状与当前判断，再用事件时间线或决策树区分正常、异常和证据不足。每个分支说明查什么、怎样判定、下一步做什么。能点击节点查看原始依据时保留文字入口。
+- 商业测算先说明比较基准。要探索假设时提供可调参数、单位、公式和静态算例。避免把模拟收益写成实际业绩。
 
 每节聚焦一个问题。用能表达结论的短标题，段落只讲一件事。长路径、源码、推导过程收进 details.evidence，必要结论和风险保持可见。不要为凑版式重复同一句话、堆叠卡片或添加无意义编号。中英混排和长表拆分见 [文字规范](references/typography-rules.md)。
 
@@ -34,9 +48,11 @@ description: Create or improve offline single-file HTML reading documents, espec
 - 每张图配一句可独立读懂的图注，指出主要发现及数据来源或“假设示例”。保留可读标签、数值和单位，不仅靠颜色区分。没有可靠数值时画关系图，避免虚构百分比和评分。
 - 需要探索参数或演练时，给出默认示例和输入范围，结果随操作更新。打印和禁用脚本时仍应读到关键结论。
 
+使用[现成组件](references/components.md)实现图片放大、讲解定位、左右对比、图中节点跳转和参数试算。只给需要看细节的图提供交互。正文已有足够信息时无需再做弹窗。搜索可定位折叠内容，给重要证据保留可检索的文字。
+
 ## 视觉与阅读
 
-默认用清透版式（clear）。标题直接写主题，导语写一条读完就能采取的行动或关键结论。把日期、适用范围等次要信息收进少量元数据。首屏只突出一个重点，避免重复标题、装饰性标签、连续堆叠卡片。长标题用 data-toc 提供简短目录名。长文读者可用「显示小节」查找三级标题。
+按内容选择初始版式。图解、界面评审和决策摘要优先 clear，连续叙事的长文可用 paper，代码、日志和查表较多时可用 tech。把日期、适用范围等次要信息收进少量元数据。首屏只突出一个重点，避免重复标题、装饰性标签、连续堆叠卡片。长标题用 data-toc 提供简短目录名。长文读者可用「显示小节」查找三级标题。
 
 根据主题决定是否需要插图。已有合适的本地图时，可加 --cover cover.webp 和 --cover-alt "简明描述"。优先横图，主体靠中间，适应手机裁切。无图时让标题、导语和第一张有用的图表带出内容，不放占位图。自定义配色复用内置主题变量，并检查暗色对比度。
 
@@ -49,10 +65,13 @@ description: Create or improve offline single-file HTML reading documents, espec
     python3 scripts/assemble.py --title "文档标题" --lead "关键结论" \
       --body /path/to/body.html --out /path/to/report.html
 
---style clear 为默认，paper 适合偏暖纸色的长文，tech 适合技术资料。--meta "范围=示例" 可重复。无 shell 时将正文、标题、导语及可选元数据填入 assets/template.html，内联 assets/theme.css 和 assets/reader.js，清除未用占位符。
+正文 `<img src="screens/home.png" alt="…">` 由生成器直接内嵌，路径相对正文文件所在目录。标准输入时相对 `--asset-root` 或当前目录。跨目录素材显式指定最小公共素材目录 `--asset-root`。不要使用远程图片、srcset 或外部脚本。封面路径相对命令执行目录。
+
+持续更新的文档用固定的 `--doc-id`、章节 id、清单 id 和每项 checkbox id。不同文档使用不同标识，任务含义改变时换 id。`--meta "范围=示例"` 可重复。无 shell 时手动填充 assets/template.html，内联样式、脚本和图片，清除未用占位符。
 
 ## 交付前核对
 
 - 处理自检告警。目录标题 h2、h3 使用唯一 id，表格采用 responsive-cards 时为非 col-key 单元格补 data-label。
 - 对照来源沿箭头走一遍典型场景，核对方向、边界、图例与正文是否一致。检查窄屏、深浅模式和打印时的标签、连线及箭头，避免遮挡或裁切。
 - 核对原始数字、图形比例、结论和链接。浏览器可用时检查桌面及窄屏，确认目录层级、筛选、阅读设置、大字、深浅配色和打印效果，图表数字无裁切。离线打开时不发起外部请求。
+- 将成品单独移到空目录打开，检查图片和图注。按实际使用的交互抽查搜索、定位框、节点跳转、切图和关闭。筛选后打印应包含全部记录和折叠证据。说明哪些检查实际完成。
