@@ -185,22 +185,39 @@ HAVING max(列) IS NOT NULL;</code></pre>
 
 ## 8. 内联 SVG 架构 / 流程图（`figure.diagram`）
 
-严禁硬编码固定黑白色；必须使用内置 CSS 语义类（`.dg-box`、`.dg-accent`、`.dg-subtle`、`.dg-warn`、`.dg-line`、`.dg-line-accent`、`.dg-line-dash`、`.dg-title`、`.dg-sub`、`.dg-mono`），以自动适配明暗与双主题。
+下面的假设示例回答“设备从哪里收到指令，又把结果发给谁”。用主题的 `.dg-*` 样式，给每幅图的 marker 唯一 id，避免同页多图互相引用。图注写出等价路径，窄屏不必依赖横向滚动来理解关系。
 
 ```html
 <figure class="diagram">
-  <svg viewBox="0 0 720 140" role="img" aria-label="客户端经 ALB 与 PostgreSQL 底板跨节点广播示意">
+  <svg viewBox="0 0 600 222" role="img" aria-label="平台内的业务服务经消息服务下发指令，现场设备直接回报执行结果">
     <defs>
-      <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M1 1.5 7 4 1 6.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <marker id="device-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M0 0 8 4 0 8Z" fill="var(--ink-2)"/>
       </marker>
     </defs>
-    <rect class="dg-subtle" x="16" y="42" width="120" height="56" rx="8"/>
-    <text class="dg-title" x="76" y="66" text-anchor="middle">前端客户端</text>
-    <text class="dg-sub" x="76" y="84" text-anchor="middle">SignalR WS</text>
-    ...
+    <rect class="dg-subtle" x="4" y="4" width="376" height="146" rx="14"/>
+    <text class="dg-sub" x="22" y="28">云平台</text>
+    <g text-anchor="middle">
+      <rect class="dg-accent" x="22" y="54" width="120" height="68" rx="10"/>
+      <text class="dg-title" x="82" y="82">业务服务</text>
+      <text class="dg-sub" x="82" y="102">记录任务</text>
+      <rect class="dg-box" x="242" y="54" width="120" height="68" rx="10"/>
+      <text class="dg-title" x="302" y="82">消息服务</text>
+      <text class="dg-sub" x="302" y="102">转发指令</text>
+      <rect class="dg-box" x="474" y="54" width="120" height="68" rx="10"/>
+      <text class="dg-title" x="534" y="82">现场设备</text>
+      <text class="dg-sub" x="534" y="102">执行任务</text>
+      <text class="dg-sub" x="192" y="76">提交指令</text>
+      <text class="dg-sub" x="418" y="76">下发指令</text>
+      <text class="dg-sub" x="308" y="181">上报执行结果</text>
+    </g>
+    <g class="dg-line" marker-end="url(#device-tip)">
+      <path d="M142 88H239"/>
+      <path d="M362 88H471"/>
+      <path d="M534 122V194H82V125"/>
+    </g>
   </svg>
-  <figcaption>图 1：粘性会话负责建连不 404，PostgreSQL LISTEN/NOTIFY 负责跨节点广播。</figcaption>
+  <figcaption>假设示例中，业务服务通过消息服务给设备下发指令。设备直接向业务服务回报结果，收到回报后才能确认执行情况。</figcaption>
 </figure>
 ```
 
