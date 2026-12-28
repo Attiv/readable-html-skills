@@ -1,0 +1,23 @@
+<button type="button" class="text-btn" id="deck-open" aria-haspopup="dialog">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M1.5 2.5h13M2.5 2.5v8h11v-8M8 10.5v3M5.5 13.5h5"/>
+        </svg>
+        <span>演示</span>
+      </button>
+<!-- dialog -->
+<dialog id="deck" aria-label="幻灯片演示">
+  <div id="deck-screen">
+    <div id="deck-stage" tabindex="-1"><div id="deck-canvas">
+{{SLIDES}}
+    </div></div>
+    <div class="dialog-tools">
+      <button type="button" class="icon-btn" data-deck="prev" aria-label="上一页">‹</button>
+      <span id="deck-index" role="status">1 / {{COUNT}}</span>
+      <button type="button" class="icon-btn" data-deck="next" aria-label="下一页">›</button>
+      <button type="button" class="text-btn" data-deck="full">全屏</button>
+      <button type="button" class="text-btn" data-deck="look" title="换主题"><span>主题</span> <b></b></button>
+      {{PPTX}}
+      <button type="button" class="text-btn" data-deck="close">关闭</button>
+    </div>
+  </div>
+</dialog>

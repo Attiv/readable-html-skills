@@ -2,6 +2,34 @@
   const root = document.documentElement;
   const storageKeyPrefix = 'readable-html:';
   const mainEl = document.getElementById('main');
+
+  /* 0. Translation: ?lang= swaps the text before anything below reads the page */
+  const translation = document.getElementById('translation');
+  const translated = !!translation && new URLSearchParams(location.search).get('lang') === translation.lang;
+  const ui = translated ? JSON.parse(translation.dataset.ui) : {};
+  const t = (text, values = {}) => (ui[text] ?? text).replace(/{(\w)}/g, (_, key) => values[key]);
+  if (translated) {
+    root.lang = translation.lang;
+    document.title = translation.dataset.title;
+    mainEl.replaceChildren(...translation.content.querySelector('main').childNodes);
+    const slides = translation.content.getElementById('deck');
+    if (slides) document.getElementById('deck').replaceWith(slides);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node =>
+      node.nodeType === 1 && node.matches('main, .slide, script, style, template')
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.nodeType === 3) {
+        const text = node.data.trim();
+        if (ui[text]) node.data = node.data.replace(text, ui[text]);
+      } else {
+        for (const name of ['aria-label', 'title', 'placeholder']) {
+          if (ui[node.getAttribute(name)]) node.setAttribute(name, ui[node.getAttribute(name)]);
+        }
+      }
+    }
+  }
+  root.style.visibility = '';
   const docId = root.dataset.docId ? 'id:' + root.dataset.docId : 'path:' + location.pathname;
   // Read older positional records only for the exact original document.
   let version = 0;
@@ -15,7 +43,7 @@
     try { localStorage.setItem(storageKeyPrefix + k, v); } catch { /* ignore */ }
   };
 
-  /* 1. Theme (light/dark) & Style (clear/paper/tech) */
+  /* 1. Theme (light/dark) & Style */
   const applyWithoutTransition = (fn) => {
     root.setAttribute('data-theme-switching', '');
     fn();
@@ -44,8 +72,8 @@
     const dark = isDarkActive();
     const themeBtn = document.getElementById('theme-toggle');
     if (themeBtn) {
-      themeBtn.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式');
-      themeBtn.setAttribute('title', dark ? '切换到浅色模式' : '切换到深色模式');
+      themeBtn.setAttribute('aria-label', t(dark ? '切换到浅色模式' : '切换到深色模式'));
+      themeBtn.setAttribute('title', t(dark ? '切换到浅色模式' : '切换到深色模式'));
       themeBtn.setAttribute('data-mode', dark ? 'dark' : 'light');
       const sun = themeBtn.querySelector('.ico-sun');
       const moon = themeBtn.querySelector('.ico-moon');
@@ -59,7 +87,8 @@
 
   const styleKey = 'style:' + root.dataset.style;
   const savedStyle = safeGet(styleKey);
-  if (['clear', 'paper', 'tech'].includes(savedStyle)) {
+  const styleButtons = Array.from(document.querySelectorAll('[data-set-style]'));
+  if (styleButtons.some(btn => btn.dataset.setStyle === savedStyle)) {
     root.setAttribute('data-style', savedStyle);
   }
   const savedTheme = safeGet('theme');
@@ -68,17 +97,14 @@
   }
   syncControlStates();
 
-  document.querySelectorAll('[data-set-style]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const next = btn.getAttribute('data-set-style');
-      if (!next) return;
-      applyWithoutTransition(() => {
-        root.setAttribute('data-style', next);
-        safeSet(styleKey, next);
-        syncControlStates();
-      });
-    });
+  let showLook = () => {};  // the slides follow the style, see below
+  const setStyle = next => applyWithoutTransition(() => {
+    root.setAttribute('data-style', next);
+    safeSet(styleKey, next);
+    syncControlStates();
+    showLook();
   });
+  styleButtons.forEach(btn => { btn.onclick = () => setStyle(btn.dataset.setStyle); });
 
   const themeToggle = document.getElementById('theme-toggle');
   if (themeToggle) {
@@ -133,12 +159,35 @@
   const headings = mainEl ? Array.from(mainEl.querySelectorAll('h2[id], h3[id]')) : [];
   const tocLinks = new Map();
   const chapters = headings.filter(h => h.tagName === 'H2');
+
+  /* Tabs: <div class="doc-tab" id="..." data-tab="..."> blocks after the header, one shown at a time */
+  const tabs = Array.from(mainEl.querySelectorAll(':scope > .doc-tab[id][data-tab]'));
+  const tabButtons = tabs.map((tab) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = tab.dataset.tab;
+    button.id = tab.id + '-tab';
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', tab.id);
+    tab.setAttribute('role', 'tabpanel');
+    tab.setAttribute('aria-labelledby', button.id);
+    return button;
+  });
+  const showTab = (shown) => {
+    tabs.forEach((tab, i) => {
+      tab.hidden = tab !== shown;
+      tabButtons[i].setAttribute('aria-selected', String(tab === shown));
+      tabButtons[i].tabIndex = tab === shown ? 0 : -1;
+    });
+    document.documentElement.toggleAttribute('data-board', shown.hasAttribute('data-board'));
+    headings.forEach((h) => { tocLinks.get(h.id).parentElement.hidden = !!h.closest('.doc-tab[hidden]'); });
+  };
   const levels = document.getElementById('toc-levels');
   const hasLevels = chapters.length > 0 && chapters.length < headings.length;
   let compact = hasLevels && headings.length > 8;
   const setLevels = () => {
     levels.hidden = !hasLevels;
-    levels.textContent = compact ? '显示小节' : '隐藏小节';
+    levels.textContent = t(compact ? '显示小节' : '隐藏小节');
     levels.setAttribute('aria-expanded', String(!compact));
     tocList.classList.toggle('compact', compact);
   };
@@ -158,6 +207,24 @@
     });
     tocList.appendChild(frag);
   }
+  if (tabs.length > 1) {
+    const bar = document.createElement('div');
+    bar.className = 'doc-tabs';
+    bar.setAttribute('role', 'tablist');
+    bar.append(...tabButtons);
+    tabs[0].before(bar);
+    tabButtons.forEach((button, i) => {
+      button.onclick = () => { showTab(tabs[i]); updateScrollUI(); };
+      button.onkeydown = (e) => {
+        const step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+        if (!step) return;
+        const next = tabButtons[(i + step + tabs.length) % tabs.length];
+        next.click();
+        next.focus();
+      };
+    });
+    showTab(tabs[0]);
+  }
 
   const readStats = document.getElementById('read-stats');
   if (readStats && mainEl) {
@@ -168,7 +235,7 @@
     const latinWords = (text.replace(/[\u4e00-\u9fff]/g, ' ').match(/[A-Za-z0-9_.-]+/g) || []).length;
     const total = cjkCount + latinWords;
     const mins = Math.max(1, Math.round(total / 380));
-    readStats.textContent = `约 ${total} 字 · ${mins} 分钟`;
+    readStats.textContent = t('约 {n} 字 · {m} 分钟', {n: total, m: mins});
   }
 
   let activeId = null;
@@ -193,7 +260,7 @@
   };
 
   const syncScrollSpy = () => {
-    const visible = compact ? chapters : headings;
+    const visible = (compact ? chapters : headings).filter(h => !h.closest('.doc-tab[hidden]'));
     if (visible.length === 0) return;
     const threshold = 112;
     const nearBottom = window.scrollY > 0 &&
@@ -224,7 +291,7 @@
   if (tocLinks.has(resumeId)) {
     const resume = document.createElement('a');
     resume.href = '#' + resumeId;
-    resume.textContent = '继续阅读 · ' + tocLinks.get(resumeId).textContent;
+    resume.textContent = t('继续阅读 · ') + tocLinks.get(resumeId).textContent;
     resume.className = 'toc-link';
     tocList.before(resume);
   }
@@ -304,7 +371,7 @@
         const allOpen = detailsEls.every((d) => d.open);
         expandBtn.setAttribute('aria-pressed', String(allOpen));
         const label = expandBtn.querySelector('.btn-label');
-        if (label) label.textContent = allOpen ? '收起细节' : '展开细节';
+        if (label) label.textContent = t(allOpen ? '收起细节' : '展开细节');
       };
       expandBtn.addEventListener('click', () => {
         const openNext = !detailsEls.every((d) => d.open);
@@ -351,7 +418,7 @@
     if (!pre) return;
     if (!cap) {
       cap = document.createElement('figcaption');
-      cap.innerHTML = '<span>代码</span>';
+      cap.innerHTML = '<span>' + t('代码') + '</span>';
       fig.insertBefore(cap, pre);
     }
     if (cap.querySelector('.copy-btn')) return;
@@ -360,8 +427,8 @@
     btn.type = 'button';
     btn.className = 'copy-btn';
     btn.setAttribute('aria-live', 'polite');
-    const defaultHtml = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5H2.5A1.5 1.5 0 0 1 1 9V2.5A1.5 1.5 0 0 1 2.5 1H9a1.5 1.5 0 0 1 1.5 1.5V3"/></svg><span>复制</span>';
-    const copiedHtml = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>已复制</span>';
+    const defaultHtml = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5H2.5A1.5 1.5 0 0 1 1 9V2.5A1.5 1.5 0 0 1 2.5 1H9a1.5 1.5 0 0 1 1.5 1.5V3"/></svg><span>' + t('复制') + '</span>';
+    const copiedHtml = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>' + t('已复制') + '</span>';
     btn.innerHTML = defaultHtml;
     let timer = null;
 
@@ -422,7 +489,7 @@
         if (cb.checked) doneCount += 1;
       });
       if (progressEl) {
-        progressEl.textContent = `已完成 ${doneCount} / ${checkboxes.length}`;
+        progressEl.textContent = t('已完成 {n} / {m}', {n: doneCount, m: checkboxes.length});
       }
     };
 
@@ -445,6 +512,7 @@
   const reveal = (target) => {
     for (let parent = target; parent; parent = parent.parentElement) {
       if (parent.tagName === 'DETAILS') parent.open = true;
+      if (tabs.length > 1 && tabs.includes(parent)) showTab(parent);
     }
     const table = target.closest('tr.filtered-out')?.closest('table');
     if (table) {
@@ -454,7 +522,7 @@
     }
     if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
     target.focus({preventScroll: true});
-    target.scrollIntoView({block: 'center'});
+    target.scrollIntoView({block: /^H[23]$/.test(target.tagName) ? 'start' : 'center'});
   };
 
   const linkedElement = link => {
@@ -506,8 +574,8 @@
       }
     }
     document.getElementById('search-count').textContent = query
-      ? (count ? '找到 ' + count + ' 处' + (count > 50 ? '，显示前 50 处' : '') : '没有匹配内容')
-      : '输入关键词，按回车前往第一处结果';
+      ? (count ? t('找到 {n} 处', {n: count}) + (count > 50 ? t('，显示前 50 处') : '') : t('没有匹配内容'))
+      : t('输入关键词，按回车前往第一处结果');
   };
   field.addEventListener('input', findMatches);
   field.addEventListener('keydown', e => {
@@ -577,7 +645,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'view-open';
-    button.textContent = '查看大图';
+    button.textContent = t('查看大图');
     button.setAttribute('aria-haspopup', 'dialog');
     button.onclick = () => showImage(index);
     image.after(button);
@@ -599,7 +667,7 @@
         return;
       }
     }
-    if (link.closest('svg') || target.closest('details:not([open]), tr.filtered-out')) {
+    if (link.closest('svg') || target.closest('details:not([open]), tr.filtered-out, .doc-tab[hidden]')) {
       e.preventDefault();
       if (viewer.open) viewer.close();
       reveal(target);
@@ -635,6 +703,99 @@
     };
   };
   stage.onlostpointercapture = () => { stage.onpointermove = null; };
+
+  /* Slides: present only when the document was built with --slides */
+  const deck = document.getElementById('deck');
+  if (deck) {
+    const screen = document.getElementById('deck-screen');
+    const deckStage = document.getElementById('deck-stage');
+    const deckCanvas = document.getElementById('deck-canvas');
+    const looks = Array.from(deck.querySelectorAll('.look'));
+    let pages;
+    const control = name => deck.querySelector('[data-deck="' + name + '"]');
+    let page = 0;
+    const showPage = next => {
+      page = Math.max(0, Math.min(pages.length - 1, next));
+      pages.forEach((slide, i) => { slide.hidden = i !== page; });
+      document.getElementById('deck-index').textContent = (page + 1) + ' / ' + pages.length;
+      control('prev').disabled = page === 0;
+      control('next').disabled = page === pages.length - 1;
+    };
+    // Styles without slides of their own use the terminal look.
+    let plainStyle = 'clear';
+    showLook = () => {
+      const style = root.dataset.style;
+      const look = looks.find(el => style === 'clear ' + el.dataset.look) || looks[looks.length - 1];
+      if (look === looks[looks.length - 1]) plainStyle = style;
+      deck.dataset.look = look.dataset.look;
+      deck.querySelectorAll('[data-look]').forEach(el => { el.hidden = el.dataset.look !== look.dataset.look; });
+      control('look').querySelector('b').textContent = look.getAttribute('aria-label');
+      pages = Array.from(look.querySelectorAll('.slide'));
+      showPage(page);
+    };
+    showLook();
+    new ResizeObserver(() => {
+      const {clientWidth: w, clientHeight: h} = deckStage;
+      const ratio = Math.min(w / 1280, h / 720);
+      deckCanvas.style.transform = `translate(${(w - 1280 * ratio) / 2}px, ${(h - 720 * ratio) / 2}px) scale(${ratio})`;
+    }).observe(deckStage);
+    const deckActions = {
+      prev: () => showPage(page - 1),
+      next: () => showPage(page + 1),
+      full: () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else screen.requestFullscreen().catch(() => { control('full').hidden = true; });
+      },
+      look: () => {
+        const next = looks[(looks.findIndex(el => !el.hidden) + 1) % looks.length];
+        setStyle(next === looks[looks.length - 1] ? plainStyle : 'clear ' + next.dataset.look);
+      },
+      close: () => deck.close(),
+    };
+    Object.keys(deckActions).forEach(name => { control(name).onclick = deckActions[name]; });
+    control('full').hidden = !document.fullscreenEnabled;
+    document.addEventListener('fullscreenchange', () => {
+      control('full').textContent = t(document.fullscreenElement ? '退出全屏' : '全屏');
+    });
+    deckStage.onclick = deckActions.next;
+    document.getElementById('deck-open').onclick = () => {
+      deck.showModal();
+      showPage(page);
+      deckStage.focus();
+    };
+    deck.addEventListener('close', () => { if (document.fullscreenElement) document.exitFullscreen(); });
+    // On the document: disabling a focused button at the last page drops focus out of the dialog.
+    document.addEventListener('keydown', e => {
+      if (!deck.open || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === ' ' && e.target.closest('button, a')) return;
+      const goTo = {
+        ArrowRight: page + 1, ArrowDown: page + 1, PageDown: page + 1, ' ': page + 1,
+        ArrowLeft: page - 1, ArrowUp: page - 1, PageUp: page - 1,
+        Home: 0, End: pages.length - 1,
+      }[e.key];
+      if (goTo !== undefined) { e.preventDefault(); showPage(goTo); }
+      else if (e.key.toLowerCase() === 'f' && document.fullscreenEnabled) deckActions.full();
+    });
+  }
+
+  /* Language: reload with the other text, at the same section */
+  const langToggle = document.getElementById('lang-toggle');
+  if (langToggle) {
+    langToggle.textContent = translated ? '中文' : translation.dataset.label;
+    langToggle.lang = translated ? 'zh-CN' : translation.lang;
+    langToggle.onclick = () => {
+      const url = new URL(location.href);
+      if (translated) url.searchParams.delete('lang');
+      else url.searchParams.set('lang', translation.lang);
+      url.hash = window.scrollY > 112 || tabs[0]?.hidden ? activeId : '';
+      location.href = url;
+    };
+  }
+  if (location.hash && (translated || tabs.length > 1)) {
+    const target = linkedElement({getAttribute: () => location.hash});
+    if (target?.closest('.doc-tab[hidden]')) showTab(target.closest('.doc-tab'));
+    target?.scrollIntoView();
+  }
 
   /* Print Button & Expand Details Before Printing */
   const printBtn = document.getElementById('print-btn');

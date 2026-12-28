@@ -34,6 +34,54 @@ async function run(browser) {
     assert(await page.isChecked('#check'));
     assert(!await page.isChecked('#send'));
 
+    build('<div class="doc-tab" id="plan" data-tab="方案"><section class="section"><h2 id="p1">概览</h2><a href="#t2">看细节</a></section></div>' +
+      '<div class="doc-tab" id="tech" data-tab="技术"><section class="section"><h2 id="t1">组成</h2><p>独有词</p><h2 id="t2">接口</h2></section></div>');
+    await page.goto('about:blank');
+    await page.goto(url);
+    const shown = async () => [await page.isVisible('#p1'), await page.isVisible('#t2')];
+    assert.deepEqual(await shown(), [true, false]);
+    await page.click('[role="tab"]:has-text("技术")');
+    assert.deepEqual(await shown(), [false, true]);
+    assert.equal(await page.locator('.toc-list li:not([hidden])').count(), 2);
+    await page.keyboard.press('ArrowRight');
+    assert.deepEqual(await shown(), [true, false]);
+    await page.click('main a[href="#t2"]');
+    assert.deepEqual(await shown(), [false, true]);
+    await page.click('[role="tab"]:has-text("方案")');
+    await page.click('#search-open');
+    await page.fill('#search-query', '独有词');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await shown(), [false, true]);
+    await page.emulateMedia({media: 'print'});
+    assert.deepEqual(await shown(), [true, true]);
+    await page.emulateMedia({media: 'screen'});
+    await page.goto('about:blank');
+    await page.goto(url + '#t1');
+    assert.deepEqual(await shown(), [false, true]);
+
+    // Picture page: full width, no contents list; its diagrams stack on a phone and run across on a desktop.
+    build('<div class="doc-tab" id="home" data-tab="总览" data-board><section class="section"><h2 id="b1">分工</h2><div class="handoff"><ol>' +
+      '<li id="r1"><div class="scene"></div><b>设计</b><p>排菜单</p><p class="by">核对</p><i>图</i></li><li id="r2"><div class="scene"></div><b>运营</b><p>选门店</p><p class="by">同意</p></li></ol>' +
+      '<div class="handoff-loop"><b id="src">资料</b><span>反馈</span><b id="dst">门店</b></div></div>' +
+      '<div class="track"><ol><li class="in"><span class="dot"></span><b>拿到</b>价格</li><li class="ai" id="s1"><span class="dot"></span><b>AI</b>排版</li><li class="me" id="s2"><span class="dot"></span><b>人工</b>核对</li></ol></div></section></div>' +
+      '<div class="doc-tab" id="more" data-tab="资料"><section class="section"><h2 id="b2">细节</h2></section></div>');
+    await page.goto('about:blank');
+    await page.goto(url);
+    const box = (id) => page.locator(id).boundingBox();
+    for (const [width, across] of [[375, false], [1280, true]]) {
+      await page.setViewportSize({width, height: 810});
+      const [r1, r2, src, dst, s1, s2] = await Promise.all(['#r1', '#r2', '#src', '#dst', '#s1 .dot', '#s2 .dot'].map(box));
+      assert.equal(r2.x >= r1.x + r1.width, across);
+      assert.equal(dst.x > src.x + src.width, across);
+      assert.equal(Math.abs(s1.y - s2.y) < 1, across);
+      assert.equal(Math.abs(s1.x - s2.x) < 1, !across);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    }
+    assert(!await page.isVisible('#toc-sidebar'));
+    await page.click('[role="tab"]:has-text("资料")');
+    assert(await page.isVisible('#toc-sidebar'));
+    await page.setViewportSize({width: 375, height: 810});
+
     const image = join(dir, 'wide.svg');
     fs.writeFileSync(image, '<svg xmlns="http://www.w3.org/2000/svg" width="2880" height="1920"><rect width="100%" height="100%"/></svg>');
     build(`<section class="section">
@@ -80,6 +128,15 @@ async function run(browser) {
     assert(await page.isVisible('details.evidence p'));
     await page.click('#theme-toggle');
     await page.click('.reader-prefs summary');
+    for (const style of ['clear menu', 'clear line', 'clear claude', 'clear', 'paper', 'tech', 'clear menu']) {
+      await page.click(`[data-set-style="${style}"]`);
+      assert.equal(await page.getAttribute('html', 'data-style'), style);
+      assert.equal(await page.locator('[data-set-style][aria-pressed="true"]').getAttribute('data-set-style'), style);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.reload();
+    assert.equal(await page.getAttribute('html', 'data-style'), 'clear menu');
+    await page.click('.reader-prefs summary');
     await page.click('#large-text');
     await page.keyboard.press('Escape');
     for (const width of [320, 375, 768, 1366]) {
@@ -112,6 +169,37 @@ async function run(browser) {
       await page.keyboard.press('Escape');
       assert(!await page.isVisible('#image-viewer'));
     }
+
+    // Language switch: same section, same checklist, translated interface, and back again.
+    const tall = '<div style="height:1500px"></div>';
+    const bilingual = (a, b) => `<section class="section"><h2 id="one">${a}</h2>${checklist}${tall}<h2 id="two">${b}</h2>${tall}</section>`;
+    fs.writeFileSync(join(dir, 'en.html'), bilingual('First', 'Second'));
+    fs.writeFileSync(join(dir, 'en.json'), JSON.stringify({lang: 'en', label: 'EN', title: 'Test document', body: 'en.html'}));
+    execFileSync('python3', ['-B', join(__dirname, 'assemble.py'), '--title', '测试文档', '--body', '-',
+      '--translation', join(dir, 'en.json'), '--out', report], {cwd: dir, input: bilingual('第一', '第二')});
+    await page.setViewportSize({width: 1366, height: 800});
+    await page.goto('about:blank');
+    await page.goto(url);
+    await page.check('#check');
+    await page.click('.toc-link[href="#two"]');
+    await page.waitForFunction(() => document.querySelector('.is-active')?.textContent === '第二');
+    await page.click('#lang-toggle');
+    await page.waitForFunction(() => document.querySelector('.is-active')?.textContent === 'Second');
+    assert.equal(await page.title(), 'Test document');
+    assert(await page.isChecked('#check'));
+    assert.equal(await page.getAttribute('html', 'lang'), 'en');
+    assert.equal(await page.evaluate(() => {
+      const copy = document.body.cloneNode(true);
+      copy.querySelectorAll('script, template, main, #lang-toggle').forEach(n => n.remove());
+      return (copy.innerHTML.match(/[\u4e00-\u9fff]+/g) || []).join();
+    }), '');
+    await page.click('#search-open');
+    await page.fill('#search-query', 'second');
+    assert.equal(await page.textContent('#search-count'), 'Matches: 1');
+    await page.press('#search-query', 'Escape');
+    await page.click('#lang-toggle');
+    await page.waitForFunction(() => document.querySelector('.is-active')?.textContent === '第二');
+    assert.equal(await page.title(), '测试文档');
     assert.deepEqual(failures, []);
     console.log(browser.browserType().name(), 'passed');
   } finally {

@@ -1,6 +1,6 @@
 # 语义组件速查手册（readable-html）
 
-所有组件均为纯语义 HTML + `assets/theme.css` 内置样式，零外部依赖，自适应浅色/深色与 `clear`、`paper`、`tech` 三种版式。
+所有组件均为纯语义 HTML + `assets/theme.css` 内置样式，零外部依赖，自适应浅色/深色与 `clear`、`paper`、`tech`、`menu`、`line`、`claude` 六种主题。新主题的 `data-style` 是两个词，例如 `clear menu`，给某个主题写样式用 `[data-style~="menu"]`。
 
 ## 1. 章节骨架（`section.section`）
 
@@ -343,4 +343,34 @@ HAVING max(列) IS NOT NULL;</code></pre>
       n + ' 封，节约 ' + (n * 3 / 60) + ' 小时';
   });
 </script>
+```
+
+## 交接图和轨道图
+
+放在 `data-board` 标签页里。1020px 以上横排，更窄时自动改成竖排。角色颜色用 `--c`（图标和文字）和 `--s`（底色）定义，同一个角色在图、表、流程里用同一对颜色，深色模式另给一组。
+
+交接图 `.handoff`：2–4 个角色依次交接。`.scene` 放一张画出“成果”的插图（脚本、手机里的视频、日历），不放抽象图标。`.by` 写人工做什么。`<i>` 是交出去的东西，2–4 个字，最后一个角色不写。`--cols` 可以让最重要的角色更宽。最后一行从对象指回来源，表示循环。
+
+```html
+<div class="handoff" style="--cols:1fr 1.6fr"><ol>
+  <li style="--c:#5c3d00;--s:#ffc53d"><div class="scene"><svg viewBox="0 0 232 176" aria-hidden="true"><rect x="68" y="24" width="96" height="128" rx="10" fill="var(--surface)"/></svg></div>
+    <b>设计</b><p>排菜单，做图片</p><p class="by"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="3.8"/><path d="M4.500 20c0-4 3.300-6.500 7.500-6.500s7.500 2.500 7.500 6.500"/></svg>人工：核对价格</p><i>菜单图</i></li>
+  <li style="--c:#1c4f73;--s:#cfe2ef"><div class="scene">…</div><b>运营</b><p>选门店，定时间，发布</p><p class="by">…人工：同意发布</p></li>
+</ol>
+<div class="handoff-loop"><b>菜单资料</b><span>顾客反馈，补回资料</span><b>门店</b></div></div>
+```
+
+轨道图 `.track`：一个角色的步骤排在一条直线上，每行 4–7 步。`in` 拿到什么，`ai` 机器做（实心圆），`me` 人工做（深色方块），`out` 交给谁（空心圆）。每步一个 24px 线性图标加一句话，12 字左右。同一个角色有两条路时，写两个 `ol`，前面各放一句 `.track-sub`。页面上方用 `.key-list` 说明圆和方的意思。
+
+```html
+<div class="track" style="--c:#1c4f73;--s:#cfe2ef">
+  <div class="track-head"><h2 id="flow-ops">运营</h2><p>让每家店按时换上新菜单</p></div>
+  <ol>
+    <li class="in"><span class="dot"><svg viewBox="0 0 24 24">…</svg></span><b>拿到</b>确认过的菜单图</li>
+    <li class="ai"><span class="dot">…</span><b>AI</b>按门店排好时间</li>
+    <li class="me"><span class="dot">…</span><b>人工</b>同意发布</li>
+    <li class="out"><span class="dot">…</span><b>交给门店</b>新菜单上屏</li>
+  </ol>
+  <dl class="lane-notes"><div><dt>停下来找人</dt><dd>有门店离线</dd></div></dl>
+</div>
 ```

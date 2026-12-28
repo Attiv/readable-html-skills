@@ -56,6 +56,34 @@ class DocumentChecks(unittest.TestCase):
             self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
             self.assertEqual(out.read_text(encoding='utf-8'), text)
 
+    def test_translation(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec = '{"lang": "%s", "label": "EN", "title": "Plan & scope", "lead": "Short", "body": "en.html"}'
+            (root / "en.json").write_text(spec % "en", encoding="utf-8")
+            (root / "en.html").write_text('<section class="section"><h2 id="other">Start</h2></section>', encoding="utf-8")
+            cmd = [sys.executable, "-B", str(Path(__file__).with_name("assemble.py")), "--title", "方案", "--body", "-",
+                   "--translation", str(root / "en.json"), "--out", str(root / "a.html")]
+            body = '<section class="section"><h2 id="start">开始</h2></section>'
+            done = subprocess.run(cmd, input=body, text=True, capture_output=True, check=True)
+            self.assertIn("标题 id 不一致", done.stderr)
+            page = (root / "a.html").read_text(encoding="utf-8")
+            self.assertIn('data-title="Plan &amp; scope"', page)
+            self.assertEqual(page.count('<main id="main"'), 2)
+            (root / "en.json").write_text(spec % "xx", encoding="utf-8")
+            done = subprocess.run(cmd, input=body, text=True, capture_output=True)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("ui.xx.json", done.stderr)
+
+    def test_long_text_needs_a_picture_first(self):
+        section = '<section class="section"><h2 id="a{}">标题</h2>{}</section>'
+        prose, table = "<p>" + "字" * 1500 + "</p>", "<table><tr><td>结论</td></tr></table>"
+        lint = lambda *parts: " ".join(lint_body("".join(section.format(i, p) for i, p in enumerate(parts))))
+        self.assertIn("第一节没有图", lint(prose, prose))
+        self.assertIn("超过 200 字", lint(table + prose, prose))
+        self.assertNotIn("第一节", lint(table, prose, prose))
+        self.assertNotIn("第一节", lint("<p>短文</p>"))
+
     def test_image_boundaries(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

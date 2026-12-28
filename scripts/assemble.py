@@ -16,14 +16,24 @@ from __future__ import annotations
 import argparse
 import base64
 import html
+import json
 import re
+import shutil
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
+
+import slides
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = SKILL_DIR / "assets"
+# Newer styles share the clear layout, so they carry both words in data-style.
+STYLES = {name: name if name in ("clear", "paper", "tech") else f"clear {name}"
+          for name in ("clear", "paper", "tech", "menu", "line", "claude")}
+LOOK_NAMES = {"menu": "菜单屏", "line": "线路图", "claude": "Claude 浅色", "terminal": "终端"}
 IMAGE_TYPES = {
     ".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp",
     ".gif": "gif", ".svg": "svg+xml", ".avif": "avif",
@@ -84,6 +94,44 @@ class InlineImages(HTMLParser):
         return "".join(output) + markup[start:]
 
 
+def export_pptx(deck: Path, out: Path, title: str) -> None:
+    """Write one .pptx per look into the directory `out`."""
+    script = [str(Path(slides.__file__)), str(deck), str(out), "--title", title]
+    try:
+        import pptx  # noqa: F401
+        python = [sys.executable]
+    except ImportError:
+        if not shutil.which("uv"):
+            raise ValueError("导出 PPT 需要 uv 或 python-pptx，请先安装其中一个") from None
+        python = ["uv", "run", "--no-project", "--with", "python-pptx==1.0.2", "python"]
+    done = subprocess.run(python + script, capture_output=True, text=True)
+    if done.returncode:
+        raise ValueError(f"导出 PPT 失败：{done.stderr.strip()[-600:]}")
+
+
+def build_slides(deck: Path, filename: str, title: str) -> tuple[str, str]:
+    """Return the topbar button and the presenter dialog, which holds the .pptx for export."""
+    groups, links = [], []
+    mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    with TemporaryDirectory() as tmp:
+        for look in slides.LOOKS:  # checks the deck before the slower export
+            slides.use(look)
+            pages = slides.load(deck)
+            groups.append(f'<div class="look" data-look="{look}" role="group" aria-label="{LOOK_NAMES[look]}" hidden>\n'
+                          f"{slides.to_html(pages, image_uri)}\n</div>")
+        export_pptx(deck, Path(tmp), title)
+        for look in slides.LOOKS:
+            data = base64.b64encode((Path(tmp) / f"{look}.pptx").read_bytes()).decode("ascii")
+            links.append(f'<a class="text-btn" data-look="{look}" download="{html.escape(filename)}" '
+                         f'href="data:{mime};base64,{data}" hidden>导出 PPT</a>')
+    for warning in slides.crowded(pages):
+        print(f"[slides] {warning}", file=sys.stderr)
+    template = (ASSETS_DIR / "slides.html").read_text(encoding="utf-8")
+    button, dialog = template.split("<!-- dialog -->")
+    values = dict(COUNT=str(len(pages)), SLIDES="\n".join(groups), PPTX="\n      ".join(links))
+    return button.strip(), re.sub(r"{{([A-Z_]+)}}", lambda m: values[m[1]], dialog).strip()
+
+
 def build_meta_html(pairs: list[str]) -> str:
     if not pairs:
         return ""
@@ -104,6 +152,44 @@ def build_meta_html(pairs: list[str]) -> str:
     if not items:
         return ""
     return '<dl class="doc-meta">\n        ' + "\n        ".join(items) + "\n      </dl>"
+
+
+def build_translation(path: Path, values: dict, template: str, out: Path, title: str) -> dict:
+    """Embed a second language: the whole <main>, the slides and the interface text, switched by reader.js."""
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    missing = [key for key in ("lang", "label", "title", "body") if not spec.get(key)]
+    if missing:
+        raise ValueError(f"{path.name} 缺少 {'、'.join(missing)}")
+    lang, base = spec["lang"], path.resolve().parent
+    ui_path = ASSETS_DIR / f"ui.{lang}.json"
+    if not re.fullmatch(r"[a-z]{2,3}(-[A-Za-z]+)?", lang) or not ui_path.is_file():
+        raise ValueError(f"还没有 {lang} 的界面文字，请先参照 ui.en.json 添加 {ui_path.name}")
+    if bool(spec.get("slides")) != bool(values["SLIDES_HTML"]):
+        raise ValueError("两种语言要么都有演示页，要么都没有")
+    ui = json.loads(ui_path.read_text(encoding="utf-8"))
+    ui[title] = spec["title"]
+    body = InlineImages(base, base).embed((base / spec["body"]).read_text(encoding="utf-8"))
+    deck = build_slides(base / spec["slides"], f"{out.stem}.{lang}.pptx", spec["title"])[1] if spec.get("slides") else ""
+    lead = spec.get("lead", "")
+    page = fill(template, {
+        **values, "TITLE": html.escape(spec["title"]), "BODY_HTML": body.strip(),
+        "LEAD_HTML": f'<p class="doc-lead">{html.escape(lead)}</p>' if lead else "",
+        "META_HTML": build_meta_html(spec.get("meta", [])), "FOOTER_HTML": "",
+    })
+    main_html = re.search(r'<main id="main".*</main>', page, re.S)[0]
+    esc = lambda text: html.escape(text, quote=True)
+    return dict(
+        LANG_HEAD=f"<script>if (new URLSearchParams(location.search).get('lang') === '{lang}') "
+                  "document.documentElement.style.visibility = 'hidden';</script>",
+        LANG_BUTTON='<button type="button" class="text-btn" id="lang-toggle"></button>',
+        TRANSLATION=f'<template id="translation" lang="{lang}" data-label="{esc(spec["label"])}" '
+                    f'data-title="{esc(spec["title"])}" data-ui="{esc(json.dumps(ui, ensure_ascii=False))}">'
+                    f"\n{main_html}\n{deck}\n</template>",
+    )
+
+
+def fill(template: str, values: dict) -> str:
+    return re.sub(r"{{([A-Z_]+)}}", lambda m: values[m[1]], template)
 
 
 class StructureCheck(HTMLParser):
@@ -167,6 +253,18 @@ def lint_body(body_html: str, output: str = "") -> list[str]:
             f"检测到 {long_notes} 个超长未分条提示框，建议拆成要点列表。"
         )
 
+    # Readers judge a document by its first section: a picture or a table first, prose after it.
+    plain = lambda html: len(re.sub(r"<style.*?</style>|<[^>]+>|\s", "", html, flags=re.S))
+    pictures = r"<(figure|table|div class=\"(?:handoff|track)|ol class=\"flow)[ >\"].*?</(?:figure|table|ol)>"
+    if plain(body_html) > 2500:
+        opening = body_html.split("</section>", 1)[0]
+        if not re.search(pictures, opening, re.S):
+            warnings.append("长文的第一节没有图或表。先放一张全局图或结论表，文字往后放。")
+        elif plain(re.sub(pictures, "", opening, flags=re.S)) > 200:
+            warnings.append("第一节的正文超过 200 字，读者要先读字才能看到图。把图提前，细节移到后面。")
+        if "doc-tab" not in body_html:
+            warnings.append("正文超过 2500 字又没有分页，建议用标签页分开：总览、分项图、详细资料。")
+
     if re.search(r"border-left\s*:\s*[2-9]px", body_html):
         warnings.append("检测到内联粗左边框（border-left >= 2px），请改用语义组件类。")
 
@@ -184,10 +282,12 @@ def main() -> int:
     parser.add_argument("--meta-html", default="", help="Raw HTML for .doc-meta (overrides --meta)")
     parser.add_argument("--footer", default="", help="Optional footer text (left side)")
     parser.add_argument("--footer-right", default="", help="Optional footer text (right side)")
-    parser.add_argument("--style", choices=("clear", "paper", "tech"), default="clear", help="Default visual style")
+    parser.add_argument("--style", choices=tuple(STYLES), default="clear", help="Default visual style")
     parser.add_argument("--cover", type=Path, help="Local PNG, JPEG or WebP illustration")
     parser.add_argument("--cover-alt", default="", help="Alternative text for an informative illustration")
     parser.add_argument("--body", required=True, help="Path to body HTML fragment, or '-' for stdin")
+    parser.add_argument("--slides", type=Path, help="Condensed deck JSON: adds a presenter view that exports a .pptx")
+    parser.add_argument("--translation", type=Path, help="JSON with lang, label, title, lead, meta, body and slides: adds a language button")
     parser.add_argument("--asset-root", type=Path, help="Allowed image directory (default: body directory or cwd for stdin)")
     parser.add_argument("--doc-id", help="Stable reading and checklist key across edits and file renames")
     parser.add_argument("--out", required=True, help="Output standalone HTML path")
@@ -231,21 +331,40 @@ def main() -> int:
     else:
         footer_html = ""
 
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    slides_button = slides_html = ""
+    if args.slides:
+        try:
+            slides_button, slides_html = build_slides(args.slides, f"{out_path.stem}.pptx", args.title)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+
     values = dict(
-        STYLE=args.style, TITLE=html.escape(args.title), DOC_ID=html.escape(args.doc_id or ""),
+        LANG_HEAD="", LANG_BUTTON="", TRANSLATION="",
+        SLIDES_BUTTON=slides_button, SLIDES_HTML=slides_html,
+        STYLE=STYLES[args.style], TITLE=html.escape(args.title), DOC_ID=html.escape(args.doc_id or ""),
         CSS=css, JS=js, LEAD_HTML=lead_html, META_HTML=meta_html,
         COVER_HTML=cover_html, BODY_HTML=body_html.strip(), FOOTER_HTML=footer_html,
     )
-    output = re.sub(r"{{([A-Z_]+)}}", lambda m: values[m[1]], template)
+    if args.translation:
+        try:
+            values.update(build_translation(args.translation, values, template, out_path, args.title))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+    output = fill(template, values)
 
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(output, encoding="utf-8")
 
     print(f"Wrote {out_path} ({len(output.encode('utf-8')):,} bytes, style={args.style})")
     if not args.no_lint:
-        for w in lint_body(body_html, output):
+        page = output.replace(values["TRANSLATION"], "") if args.translation else output
+        for w in lint_body(body_html, page.replace(slides_html, "")):  # slide headings need no anchor
             print(f"[readability] {w}", file=sys.stderr)
+        if args.translation:
+            ids = lambda markup: re.findall(r'<h[23][^>]*\bid="([^"]+)"', markup)
+            if ids(body_html) != ids(values["TRANSLATION"].split("<dialog")[0]):
+                print("[readability] 两种语言的标题 id 不一致，切换后会丢失阅读位置。", file=sys.stderr)
     return 0
 
 

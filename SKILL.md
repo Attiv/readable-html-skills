@@ -1,6 +1,6 @@
 ---
 name: readable-html
-description: Create or update a self-contained offline HTML reading document. Choose a reading structure, diagrams and interactions for Chinese or bilingual explainers, roadmaps, UI walkthroughs, decision reports, investigations and tutorials. Use for requests such as “做成 HTML 给我看”, “图解报告” or “把效果图和讲解放在一起”. For designing the product UI itself use the relevant design workflow.
+description: Create or update a self-contained offline HTML reading document. Choose a reading structure, diagrams and interactions for Chinese or bilingual explainers, roadmaps, UI walkthroughs, decision reports, investigations and tutorials. Use for requests such as “做成 HTML 给我看”, “图解报告” or “把效果图和讲解放在一起”. Also adds a condensed slide presentation (演示, PPT 模式) to the document and exports an editable .pptx (导出 PPT), and embeds a second language behind a button (中英切换). For designing the product UI itself use the relevant design workflow.
 ---
 
 # 可离线阅读的 HTML 文档
@@ -11,11 +11,13 @@ description: Create or update a self-contained offline HTML reading document. Ch
 
 读者要做决定、看懂原理，还是照着操作？先找出最影响判断的事实和最难理解的关系，再决定结构。已有文档续写时，保留原有术语、章节锚点、任务标识和仍有效的配图。把新结论更新到对应位置，避免在末尾堆一份相互矛盾的补充。
 
-长文或复杂主题提供三种阅读深度，不必硬写时间标签或把同一段话重复三遍。
+文档是给人看的，先让人看图，再让人读字。方案、系统、流程和多角色分工这类长内容按三层分页，见[标签页](#标签页)：
 
-- **约 30 秒抓重点。** 标题和导语说清结论、适用条件及下一步。全局图能帮助理解时，紧接导语放图。
-- **约 5 分钟看懂。** 让一个具体案例贯穿正文，沿着问题、原理、关键取舍和结果展开。目录能直接定位读者关心的问题。
-- **按需深入。** 把日志、推导、详细操作参数和补充证据放进有明确标题的 `details.evidence`。影响决策的限制、操作前提和不可逆后果始终可见。短回答可以只保留一层。
+1. **总览**，看图页。一句结论作标题，下面一张完整系统图和一张结论表，正文不超过 200 字。读者只看这一页也能说出有哪些角色、各做什么、结果是什么。
+2. **分项图**，看图页。每个角色或模块一张流程图，格式完全相同，方便比较。同一个角色的信息放在一处，不拆到几张表里。
+3. **详细资料**，带目录的普通页。案例、参数、推导、来源放这里，补充证据再收进 `details.evidence`。
+
+图里一格写一件事，中文 16 字以内。颜色只用来区分角色，一个角色从头到尾一种颜色，阶段、费用等用中性色。影响决策的限制、操作前提和不可逆后果始终可见。短回答只保留一层。
 
 ## 内容随任务变化
 
@@ -52,7 +54,7 @@ description: Create or update a self-contained offline HTML reading document. Ch
 
 ## 视觉与阅读
 
-按内容选择初始版式。图解、界面评审和决策摘要优先 clear，连续叙事的长文可用 paper，代码、日志和查表较多时可用 tech。把日期、适用范围等次要信息收进少量元数据。首屏只突出一个重点，避免重复标题、装饰性标签、连续堆叠卡片。长标题用 data-toc 提供简短目录名。长文读者可用「显示小节」查找三级标题。
+按内容选择初始版式。图解、界面评审和决策摘要优先 clear，连续叙事的长文可用 paper，代码、日志和查表较多时可用 tech。餐饮、零售和要投屏讲的内容可用 menu，流程和路线可用 line，想要米白底加宋体标题可用 claude。读者可在「阅读设置」里随时换。把日期、适用范围等次要信息收进少量元数据。首屏只突出一个重点，避免重复标题、装饰性标签、连续堆叠卡片。长标题用 data-toc 提供简短目录名。长文读者可用「显示小节」查找三级标题。
 
 根据主题决定是否需要插图。已有合适的本地图时，可加 --cover cover.webp 和 --cover-alt "简明描述"。优先横图，主体靠中间，适应手机裁切。无图时让标题、导语和第一张有用的图表带出内容，不放占位图。自定义配色复用内置主题变量，并检查暗色对比度。
 
@@ -68,6 +70,24 @@ description: Create or update a self-contained offline HTML reading document. Ch
 正文 `<img src="screens/home.png" alt="…">` 由生成器直接内嵌，路径相对正文文件所在目录。标准输入时相对 `--asset-root` 或当前目录。跨目录素材显式指定最小公共素材目录 `--asset-root`。不要使用远程图片、srcset 或外部脚本。封面路径相对命令执行目录。
 
 持续更新的文档用固定的 `--doc-id`、章节 id、清单 id 和每项 checkbox id。不同文档使用不同标识，任务含义改变时换 id。`--meta "范围=示例"` 可重复。无 shell 时手动填充 assets/template.html，内联样式、脚本和图片，清除未用占位符。
+
+## 标签页
+
+长文，或同一份文档给两类读者看，就分成标签页。正文最外层放两个以上 `<div class="doc-tab" id="tab-tech" data-tab="技术方案">…</div>`，章节写在里面。目录跟着当前标签变，搜索和 `#id` 链接会自动切过去，打印时全部输出。
+
+看图页加 `data-board`：`<div class="doc-tab" id="tab-home" data-tab="总览" data-board>`。它不显示目录、导语和元数据，内容占满宽度。多角色交接的全局图用 `.handoff`，单个角色的流程用 `.track`，写法见[组件示例](references/components.md#交接图和轨道图)。画图前先读 vdesign 的 `references/diagrams.md`（装了 vdesign 时），按读者的问题选图形。
+
+## 演示页和 PPT
+
+用户要 PPT、幻灯片、演示，或要拿文档去讲给别人听时，读取 [演示页与 PPT 导出](references/slides.md)，写一份精简的 `deck.json`，加 `--slides deck.json` 生成。页面顶栏出现「演示」，演示栏可导出 PPT，不另存单独的 `.pptx` 文件。正文照常完整，页面内容重新提炼。只要文档时不加。
+
+## 中英切换
+
+要两种语言时，加 `--translation en.json`，一个文件里放两份正文，顶栏按钮切换，目录、搜索、演示和界面文字一起换：
+
+    {"lang": "en", "label": "English", "title": "…", "lead": "…", "meta": ["Status=Draft"], "body": "body.en.html", "slides": "deck.en.json"}
+
+`body` 和 `slides` 相对这个 JSON 的目录。两份正文的结构、标题 id、清单 id、数字和链接要一致，把中英文成对写在同一个源文件里再拆分最稳妥。译文按目标语言的习惯写，不逐字翻。正文有演示页时译文也要有，导出的是当前语言的 PPT。别的语言先参照 `assets/ui.en.json` 补一份界面文字。
 
 ## 交付前核对
 

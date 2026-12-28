@@ -7,6 +7,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f7f5f0">
 <title>{{TITLE}}</title>
+{{LANG_HEAD}}
 <style>
 {{CSS}}
 </style>
@@ -32,6 +33,8 @@
     </div>
 
     <div class="topbar-actions">
+      {{SLIDES_BUTTON}}
+      {{LANG_BUTTON}}
       <button type="button" class="icon-btn" id="search-open" aria-label="搜索全文" title="搜索全文" aria-haspopup="dialog" hidden>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
@@ -45,10 +48,14 @@
           <span>阅读设置</span>
         </summary>
         <div class="prefs-panel">
-          <div class="segmented" role="group" aria-label="版式风格">
-            <button type="button" data-set-style="clear" aria-pressed="true">清透</button>
-            <button type="button" data-set-style="paper" aria-pressed="false">暖纸</button>
-            <button type="button" data-set-style="tech" aria-pressed="false">文档</button>
+          <b id="style-label">主题</b>
+          <div class="segmented" role="group" aria-labelledby="style-label">
+            <button type="button" data-set-style="clear menu" aria-pressed="false"><i class="swatch" aria-hidden="true"></i>菜单屏</button>
+            <button type="button" data-set-style="clear line" aria-pressed="false"><i class="swatch" aria-hidden="true"></i>线路图</button>
+            <button type="button" data-set-style="clear claude" aria-pressed="false"><i class="swatch" aria-hidden="true"></i>Claude 浅色</button>
+            <button type="button" data-set-style="clear" aria-pressed="false"><i class="swatch" aria-hidden="true"></i>清透</button>
+            <button type="button" data-set-style="paper" aria-pressed="false"><i class="swatch" aria-hidden="true"></i>暖纸</button>
+            <button type="button" data-set-style="tech" aria-pressed="false"><i class="swatch" aria-hidden="true"></i>文档</button>
           </div>
 
           <button type="button" id="large-text" class="text-btn" aria-pressed="false">大字</button>
@@ -141,6 +148,9 @@
   <div id="view-stage" tabindex="0" aria-label="大图，可拖动查看"><div id="view-canvas"></div></div>
   <div role="status" id="view-caption"></div>
 </dialog>
+
+{{SLIDES_HTML}}
+{{TRANSLATION}}
 
 <script>
 {{JS}}
