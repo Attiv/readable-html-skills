@@ -1,8 +1,7 @@
 {
   "跳到正文": "Skip to content", "打开目录": "Open contents", "回到文档顶部": "Back to top", "搜索全文": "Search",
-  "阅读设置": "Reading", "主题": "Theme", "换主题": "Change theme", "菜单屏": "Menu board", "线路图": "Route", "Claude 浅色": "Claude light", "终端": "Terminal", "清透": "Clear", "暖纸": "Paper", "文档": "Docs", "大字": "Larger text",
-  "展开细节": "Expand details", "收起细节": "Collapse details", "切换深浅模式": "Toggle dark mode",
-  "切换到浅色模式": "Switch to light mode", "切换到深色模式": "Switch to dark mode",
+  "设置": "Settings", "搜索": "Search", "货币": "Currency", "汇率": "Rates", "打印": "Print", "主题": "Theme", "换主题": "Change theme", "菜单屏": "Menu board", "线路图": "Route", "Claude 浅色": "Claude light", "终端": "Terminal", "清透": "Clear", "暖纸": "Paper", "文档": "Docs", "大字": "Larger text",
+  "展开细节": "Expand details", "收起细节": "Collapse details", "浅色模式": "Light mode", "深色模式": "Dark mode",
   "打印或导出 PDF": "Print or save as PDF", "文档目录": "Contents", "目录": "Contents", "显示小节": "Show subsections",
   "隐藏小节": "Hide subsections", "关闭目录": "Close contents", "章节导航": "Sections", "回到顶部": "Back to top",
   "搜索正文、图注和折叠内容": "Search text, captions and folded details", "关闭": "Close", "查看大图": "View larger",

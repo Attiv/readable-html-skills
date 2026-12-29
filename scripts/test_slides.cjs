@@ -15,6 +15,7 @@ const playwright = require('playwright-core');
     page.on('console', m => { if (m.type() === 'error') failures.push(m.text()); });
     page.on('request', r => { if (/^https?:/.test(r.url())) failures.push(r.url()); });
     await page.goto(pathToFileURL(resolve(process.argv[2])).href);
+    await page.click('.reader-prefs summary');
     await page.click('#deck-open');
     const looks = await page.locator('.look').count();
     const total = await page.locator('.look:not([hidden]) .slide').count();
@@ -60,6 +61,8 @@ const playwright = require('playwright-core');
           c.bottom <= s.bottom + 1 && bar.scrollWidth <= bar.clientWidth;
       }), width + ' 宽度下没有完整显示');
     }
+    const currencies = await page.locator('[data-set-currency]').evaluateAll(all => all.map(el => el.dataset.setCurrency));
+    if (currencies.length) assert.equal(await page.locator('#deck a[download]:visible').getAttribute('data-currency'), currencies[0]);
     await page.emulateMedia({media: 'print'});
     assert(!await page.isVisible('#deck'));
     await page.emulateMedia({media: 'screen'});

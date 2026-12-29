@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import money
 from assemble import InlineImages, lint_body
 
 
@@ -74,6 +75,26 @@ class DocumentChecks(unittest.TestCase):
             done = subprocess.run(cmd, input=body, text=True, capture_output=True)
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("ui.xx.json", done.stderr)
+
+    def test_currency(self):
+        spec = {"default": "SGD", "date": "2026-12-28", "rates": {"USD": 1, "SGD": 1.3, "CNY": 6.68}}
+        self.assertEqual(money.convert("约 US$1,284–2,000，US$3，S$0.03", spec, "SGD"), "约 S$1,669–2,600，S$3.9，S$0.03")
+        self.assertEqual(money.convert("AUS$5, US$, S$0.03", spec, "USD"), "AUS$5, US$, US$0.023")
+        page = money.mark('<title>US$9</title><p title="US$9">US$93.69</p><svg><text>US$10</text></svg><code>US$9</code>US$8–16'
+                          '<data class="money" value="-1992" data-in="USD"></data>', spec)
+        self.assertIn('<title>US$9</title><p title="US$9"><data class="money" value="93.69" data-in="USD">S$122</data>', page)
+        self.assertIn('<text><tspan class="money" value="10" data-in="USD">S$13</tspan></text>', page)
+        self.assertIn('<code>US$9</code>', page)
+        self.assertIn('S$10</data>–<data class="money" value="16" data-in="USD" data-bare>21</data>', page)
+        self.assertIn('>−S$2,590</data>', page)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rates.json"
+            for text in ('{"default": "EUR", "date": "2026-12-28", "rates": {"USD": 1, "SGD": 1.3}}',
+                         '{"default": "SGD", "date": "2026-12-28", "rates": {"USD": 1, "SGD": 0}}',
+                         '{"default": "SGD", "date": "昨天", "rates": {"USD": 1, "SGD": 1.3}}'):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    money.load(path)
 
     def test_long_text_needs_a_picture_first(self):
         section = '<section class="section"><h2 id="a{}">标题</h2>{}</section>'

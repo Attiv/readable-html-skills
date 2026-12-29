@@ -18,6 +18,7 @@ async function run(browser) {
   const url = pathToFileURL(report).href;
   const build = (input) => execFileSync('python3', ['-B', join(__dirname, 'assemble.py'),
     '--title', '测试文档', '--body', '-', '--out', report], {cwd: dir, input});
+  const openSearch = async () => { await page.click('.reader-prefs summary'); await page.click('#search-open'); };
   const visibleRows = () => page.locator('tbody tr:visible').count();
   try {
     const task = key => '<label class="action-row"><input type="checkbox" id="' + key + '">' + key + '</label>';
@@ -48,7 +49,7 @@ async function run(browser) {
     await page.click('main a[href="#t2"]');
     assert.deepEqual(await shown(), [false, true]);
     await page.click('[role="tab"]:has-text("方案")');
-    await page.click('#search-open');
+    await openSearch();
     await page.fill('#search-query', '独有词');
     await page.keyboard.press('Enter');
     assert.deepEqual(await shown(), [false, true]);
@@ -109,16 +110,16 @@ async function run(browser) {
     assert.equal(await visibleRows(), 2);
     await page.emulateMedia({media: 'screen'});
     assert.equal(await visibleRows(), 1);
-    await page.click('#search-open');
+    await openSearch();
     await page.fill('#search-query', '离线');
     await page.press('#search-query', 'Enter');
     assert.equal(await visibleRows(), 2);
-    await page.click('#search-open');
+    await openSearch();
     await page.fill('#search-query', '测试文档');
     assert.equal(await page.locator('#search-results button').count(), 1);
     await page.press('#search-query', 'Escape');
     assert(!await page.isVisible('#doc-search'));
-    await page.click('#search-open');
+    await openSearch();
     await page.fill('#search-query', '唯一回执');
     assert.equal(await page.locator('#search-results button').count(), 1);
     await page.press('#search-query', 'Enter');
@@ -126,8 +127,9 @@ async function run(browser) {
     await page.click('#broker summary');
     await page.click('.diagram svg a');
     assert(await page.isVisible('details.evidence p'));
-    await page.click('#theme-toggle');
     await page.click('.reader-prefs summary');
+    await page.click('#theme-toggle');
+    assert.equal(await page.locator('.topbar-actions > *').count(), 1);
     for (const style of ['clear menu', 'clear line', 'clear claude', 'clear', 'paper', 'tech', 'clear menu']) {
       await page.click(`[data-set-style="${style}"]`);
       assert.equal(await page.getAttribute('html', 'data-style'), style);
@@ -193,13 +195,46 @@ async function run(browser) {
       copy.querySelectorAll('script, template, main, #lang-toggle').forEach(n => n.remove());
       return (copy.innerHTML.match(/[\u4e00-\u9fff]+/g) || []).join();
     }), '');
-    await page.click('#search-open');
+    await openSearch();
     await page.fill('#search-query', 'second');
     assert.equal(await page.textContent('#search-count'), 'Matches: 1');
     await page.press('#search-query', 'Escape');
     await page.click('#lang-toggle');
     await page.waitForFunction(() => document.querySelector('.is-active')?.textContent === '第二');
     assert.equal(await page.title(), '测试文档');
+
+    // Currency: the default, a switch that returns to the exact original, calculator input, contents list, and the saved choice.
+    fs.writeFileSync(join(dir, 'rates.json'), JSON.stringify({default: 'SGD', date: '2026-12-28', rates: {USD: 1, SGD: 1.3, CNY: 6.68}}));
+    execFileSync('python3', ['-B', join(__dirname, 'assemble.py'), '--title', '费用', '--body', '-', '--currency', join(dir, 'rates.json'), '--out', report],
+      {cwd: dir, input: '<section class="section"><h2 id="cost">每月 US$241</h2><p id="p">US$93.69，US$8–16，S$0.03</p>' +
+        '<div class="table-wrap responsive-cards"><table><tbody><tr><td class="col-key">合计</td><td data-label="钱花在哪里" id="mix">广告 US$50，工具 US$24</td></tr></tbody></table></div>' +
+        '<label><span class="money-symbol">US$</span><input data-money="USD" type="number" value="15"></label><data class="money" id="twice" value="30" data-in="USD"></data>' +
+        '<script>document.addEventListener("input", e => { document.getElementById("twice").setAttribute("value", e.target.dataset.base * 2); document.dispatchEvent(new Event("money")); });</script></section>'});
+    await page.goto('about:blank');
+    await page.goto(url);
+    const priced = () => page.evaluate(() => [document.getElementById('p').textContent, document.querySelector('.toc-list a').textContent,
+      document.querySelector('.money-symbol').textContent + document.querySelector('[data-money]').value, document.getElementById('twice').textContent]);
+    const sgd = ['S$122，S$10–21，S$0.03', '每月 S$313', 'S$19.5', 'S$39'];
+    assert.deepEqual(await priced(), sgd);
+    await page.click('.reader-prefs summary');
+    await page.click('[data-set-currency="USD"]');
+    assert.deepEqual(await priced(), ['US$93.69，US$8–16，US$0.023', '每月 US$241', 'US$15', 'US$30']);
+    await page.click('[data-set-currency="CNY"]');
+    await page.click('[data-set-currency="SGD"]');
+    assert.deepEqual(await priced(), sgd);
+    await page.fill('[data-money]', '26');
+    assert.equal((await priced())[3], 'S$52');
+    await page.click('.reader-prefs summary');
+    await page.click('[data-set-currency="USD"]');
+    assert.deepEqual((await priced()).slice(2), ['US$20', 'US$40']);
+    await page.reload();
+    assert.equal((await priced())[1], '每月 US$241');
+    await page.setViewportSize({width: 390, height: 800});
+    assert.equal(await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById('mix'));
+      return new Set([...range.getClientRects()].map(box => Math.round(box.bottom))).size;
+    }), 1);
     assert.deepEqual(failures, []);
     console.log(browser.browserType().name(), 'passed');
   } finally {

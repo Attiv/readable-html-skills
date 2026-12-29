@@ -26,6 +26,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
 
+import money
 import slides
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
@@ -94,9 +95,11 @@ class InlineImages(HTMLParser):
         return "".join(output) + markup[start:]
 
 
-def export_pptx(deck: Path, out: Path, title: str) -> None:
-    """Write one .pptx per look into the directory `out`."""
+def export_pptx(deck: Path, out: Path, title: str, currency: Path | None) -> None:
+    """Write one .pptx per look (and currency) into the directory `out`."""
     script = [str(Path(slides.__file__)), str(deck), str(out), "--title", title]
+    if currency:
+        script += ["--currency", str(currency)]
     try:
         import pptx  # noqa: F401
         python = [sys.executable]
@@ -109,8 +112,8 @@ def export_pptx(deck: Path, out: Path, title: str) -> None:
         raise ValueError(f"导出 PPT 失败：{done.stderr.strip()[-600:]}")
 
 
-def build_slides(deck: Path, filename: str, title: str) -> tuple[str, str]:
-    """Return the topbar button and the presenter dialog, which holds the .pptx for export."""
+def build_slides(deck: Path, filename: str, title: str, currency: Path | None = None) -> tuple[str, str]:
+    """Return the settings button and the presenter dialog, which holds the .pptx for export."""
     groups, links = [], []
     mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     with TemporaryDirectory() as tmp:
@@ -119,10 +122,12 @@ def build_slides(deck: Path, filename: str, title: str) -> tuple[str, str]:
             pages = slides.load(deck)
             groups.append(f'<div class="look" data-look="{look}" role="group" aria-label="{LOOK_NAMES[look]}" hidden>\n'
                           f"{slides.to_html(pages, image_uri)}\n</div>")
-        export_pptx(deck, Path(tmp), title)
-        for look in slides.LOOKS:
-            data = base64.b64encode((Path(tmp) / f"{look}.pptx").read_bytes()).decode("ascii")
-            links.append(f'<a class="text-btn" data-look="{look}" download="{html.escape(filename)}" '
+        export_pptx(deck, Path(tmp), title, currency)
+        for file in (f for look in slides.LOOKS for f in sorted(Path(tmp).glob(f"{look}*.pptx"))):
+            look, _, code = file.stem.partition(".")
+            data = base64.b64encode(file.read_bytes()).decode("ascii")
+            priced = f' data-currency="{code}"' if code else ""
+            links.append(f'<a class="text-btn" data-look="{look}"{priced} download="{html.escape(filename)}" '
                          f'href="data:{mime};base64,{data}" hidden>导出 PPT</a>')
     for warning in slides.crowded(pages):
         print(f"[slides] {warning}", file=sys.stderr)
@@ -154,7 +159,7 @@ def build_meta_html(pairs: list[str]) -> str:
     return '<dl class="doc-meta">\n        ' + "\n        ".join(items) + "\n      </dl>"
 
 
-def build_translation(path: Path, values: dict, template: str, out: Path, title: str) -> dict:
+def build_translation(path: Path, values: dict, template: str, out: Path, title: str, currency: Path | None) -> dict:
     """Embed a second language: the whole <main>, the slides and the interface text, switched by reader.js."""
     spec = json.loads(path.read_text(encoding="utf-8"))
     missing = [key for key in ("lang", "label", "title", "body") if not spec.get(key)]
@@ -169,7 +174,7 @@ def build_translation(path: Path, values: dict, template: str, out: Path, title:
     ui = json.loads(ui_path.read_text(encoding="utf-8"))
     ui[title] = spec["title"]
     body = InlineImages(base, base).embed((base / spec["body"]).read_text(encoding="utf-8"))
-    deck = build_slides(base / spec["slides"], f"{out.stem}.{lang}.pptx", spec["title"])[1] if spec.get("slides") else ""
+    deck = build_slides(base / spec["slides"], f"{out.stem}.{lang}.pptx", spec["title"], currency)[1] if spec.get("slides") else ""
     lead = spec.get("lead", "")
     page = fill(template, {
         **values, "TITLE": html.escape(spec["title"]), "BODY_HTML": body.strip(),
@@ -288,6 +293,7 @@ def main() -> int:
     parser.add_argument("--body", required=True, help="Path to body HTML fragment, or '-' for stdin")
     parser.add_argument("--slides", type=Path, help="Condensed deck JSON: adds a presenter view that exports a .pptx")
     parser.add_argument("--translation", type=Path, help="JSON with lang, label, title, lead, meta, body and slides: adds a language button")
+    parser.add_argument("--currency", type=Path, help="JSON with default, date and rates: lets the reader switch the currency of every amount")
     parser.add_argument("--asset-root", type=Path, help="Allowed image directory (default: body directory or cwd for stdin)")
     parser.add_argument("--doc-id", help="Stable reading and checklist key across edits and file renames")
     parser.add_argument("--out", required=True, help="Output standalone HTML path")
@@ -334,14 +340,15 @@ def main() -> int:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     slides_button = slides_html = ""
-    if args.slides:
-        try:
-            slides_button, slides_html = build_slides(args.slides, f"{out_path.stem}.pptx", args.title)
-        except (ValueError, OSError) as exc:
-            parser.error(str(exc))
+    try:
+        rates = money.load(args.currency) if args.currency else None
+        if args.slides:
+            slides_button, slides_html = build_slides(args.slides, f"{out_path.stem}.pptx", args.title, args.currency)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
 
     values = dict(
-        LANG_HEAD="", LANG_BUTTON="", TRANSLATION="",
+        LANG_HEAD="", LANG_BUTTON="", TRANSLATION="", CURRENCY=money.picker(rates) if rates else "",
         SLIDES_BUTTON=slides_button, SLIDES_HTML=slides_html,
         STYLE=STYLES[args.style], TITLE=html.escape(args.title), DOC_ID=html.escape(args.doc_id or ""),
         CSS=css, JS=js, LEAD_HTML=lead_html, META_HTML=meta_html,
@@ -349,14 +356,18 @@ def main() -> int:
     )
     if args.translation:
         try:
-            values.update(build_translation(args.translation, values, template, out_path, args.title))
+            values.update(build_translation(args.translation, values, template, out_path, args.title, args.currency))
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
     output = fill(template, values)
 
-    out_path.write_text(output, encoding="utf-8")
+    try:
+        priced = money.mark(output, rates) if rates else output
+    except ValueError as exc:
+        parser.error(str(exc))
+    out_path.write_text(priced, encoding="utf-8")
 
-    print(f"Wrote {out_path} ({len(output.encode('utf-8')):,} bytes, style={args.style})")
+    print(f"Wrote {out_path} ({len(priced.encode('utf-8')):,} bytes, style={args.style})")
     if not args.no_lint:
         page = output.replace(values["TRANSLATION"], "") if args.translation else output
         for w in lint_body(body_html, page.replace(slides_html, "")):  # slide headings need no anchor

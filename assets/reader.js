@@ -43,6 +43,55 @@
     try { localStorage.setItem(storageKeyPrefix + k, v); } catch { /* ignore */ }
   };
 
+  /* Currency: each amount keeps its original value, so switching back and forth never adds rounding.
+     A calculator sets the value of its .money elements and sends a "money" event. */
+  const currencyBox = document.getElementById('currency-prefs');
+  if (currencyBox) {
+    const rates = JSON.parse(currencyBox.dataset.rates);
+    const choices = Array.from(currencyBox.querySelectorAll('[data-set-currency]'));
+    const inputs = Array.from(document.querySelectorAll('input[data-money]'));
+    const rate = (from) => rates[root.dataset.currency][1] / rates[from][1];
+    // Same rounding as show() in money.py.
+    const show = (raw, from) => {
+      const size = Math.abs(raw) * rate(from);
+      const digits = (raw.split('.')[1] || '').length;
+      if (from === root.dataset.currency) {
+        return size.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
+      }
+      return size >= 10 || !size ? Math.floor(size + .5).toLocaleString('en-US') : String(Number(size.toPrecision(2)));
+    };
+    const drawMoney = () => document.querySelectorAll('.money').forEach((el) => {
+      const raw = el.getAttribute('value');
+      const from = el.dataset.in;
+      const symbol = (code) => el.hasAttribute('data-bare') ? '' : rates[code][0];
+      el.textContent = (raw < 0 ? '−' : '') + symbol(root.dataset.currency) + show(raw, from);
+      if (from === root.dataset.currency) el.removeAttribute('title');
+      else el.title = rates[from][0] + Math.abs(raw).toLocaleString('en-US');
+    });
+    const setCurrency = (code) => {
+      root.dataset.currency = code;
+      choices.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.setCurrency === code)));
+      document.querySelectorAll('.money-symbol').forEach((el) => { el.textContent = rates[code][0]; });
+      inputs.forEach((input) => { if (input.dataset.base) input.value = Number((input.dataset.base * rate(input.dataset.money)).toFixed(2)); });
+      drawMoney();
+    };
+    inputs.forEach((input) => { input.dataset.base = input.value; });
+    // Capture: the document's own calculator reads data-base in its input handler.
+    document.addEventListener('input', (e) => {
+      if (inputs.includes(e.target)) e.target.dataset.base = e.target.value && e.target.value / rate(e.target.dataset.money);
+    }, true);
+    document.addEventListener('money', drawMoney);
+    const saved = safeGet('currency');
+    setCurrency(Object.hasOwn(rates, saved) ? saved : currencyBox.dataset.default);
+    choices.forEach((btn) => {
+      btn.onclick = () => {
+        setCurrency(btn.dataset.setCurrency);
+        safeSet('currency', btn.dataset.setCurrency);
+        document.dispatchEvent(new Event('currencychange'));
+      };
+    });
+  }
+
   /* 1. Theme (light/dark) & Style */
   const applyWithoutTransition = (fn) => {
     root.setAttribute('data-theme-switching', '');
@@ -72,8 +121,7 @@
     const dark = isDarkActive();
     const themeBtn = document.getElementById('theme-toggle');
     if (themeBtn) {
-      themeBtn.setAttribute('aria-label', t(dark ? '切换到浅色模式' : '切换到深色模式'));
-      themeBtn.setAttribute('title', t(dark ? '切换到浅色模式' : '切换到深色模式'));
+      themeBtn.querySelector('span').textContent = t(dark ? '浅色模式' : '深色模式');
       themeBtn.setAttribute('data-mode', dark ? 'dark' : 'light');
       const sun = themeBtn.querySelector('.ico-sun');
       const moon = themeBtn.querySelector('.ico-moon');
@@ -132,6 +180,14 @@
     }
   });
 
+  // Close the panel first and leave focus on it, so closing a dialog returns there.
+  ['deck-open', 'search-open', 'print-btn'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => {
+      prefs.open = false;
+      prefs.querySelector('summary').focus();
+    }, true);
+  });
+
   const largeButton = document.getElementById('large-text');
   const setLarge = (large) => {
     root.toggleAttribute('data-large', large);
@@ -144,7 +200,7 @@
   });
 
   document.querySelectorAll('.bars').forEach((chart) => {
-    const items = Array.from(chart.querySelectorAll('data'));
+    const items = Array.from(chart.querySelectorAll('data:not(.money)'));
     const values = items.map(item => Number(item.value));
     const max = Number(chart.dataset.max || Math.max(...values));
     if (!Number.isFinite(max) || max <= 0 || values.some(v => !Number.isFinite(v) || v < 0 || v > max)) return;
@@ -200,7 +256,9 @@
       const a = document.createElement('a');
       a.className = 'toc-link' + (h.tagName === 'H3' ? ' is-sub' : '');
       a.href = '#' + h.id;
-      a.textContent = (h.getAttribute('data-toc') || h.textContent || '').trim();
+      const label = () => { a.textContent = (h.getAttribute('data-toc') || h.textContent || '').trim(); };
+      label();
+      document.addEventListener('currencychange', label);
       li.appendChild(a);
       frag.appendChild(li);
       tocLinks.set(h.id, a);
@@ -728,12 +786,15 @@
       const look = looks.find(el => style === 'clear ' + el.dataset.look) || looks[looks.length - 1];
       if (look === looks[looks.length - 1]) plainStyle = style;
       deck.dataset.look = look.dataset.look;
-      deck.querySelectorAll('[data-look]').forEach(el => { el.hidden = el.dataset.look !== look.dataset.look; });
+      deck.querySelectorAll('[data-look]').forEach(el => {
+        el.hidden = el.dataset.look !== look.dataset.look || (el.dataset.currency || root.dataset.currency) !== root.dataset.currency;
+      });
       control('look').querySelector('b').textContent = look.getAttribute('aria-label');
       pages = Array.from(look.querySelectorAll('.slide'));
       showPage(page);
     };
     showLook();
+    document.addEventListener('currencychange', showLook);
     new ResizeObserver(() => {
       const {clientWidth: w, clientHeight: h} = deckStage;
       const ratio = Math.min(w / 1280, h / 720);

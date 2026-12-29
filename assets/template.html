@@ -33,21 +33,42 @@
     </div>
 
     <div class="topbar-actions">
-      {{SLIDES_BUTTON}}
       {{LANG_BUTTON}}
-      <button type="button" class="icon-btn" id="search-open" aria-label="搜索全文" title="搜索全文" aria-haspopup="dialog" hidden>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
-        </svg>
-      </button>
       <details class="reader-prefs">
-        <summary aria-label="阅读设置">
+        <summary aria-label="设置">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <path d="M2 7h5m5 0h10M2 17h10m5 0h5"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>
           </svg>
-          <span>阅读设置</span>
+          <span>设置</span>
         </summary>
         <div class="prefs-panel">
+          <div class="prefs-actions">
+            {{SLIDES_BUTTON}}
+            <button type="button" class="text-btn" id="search-open" aria-haspopup="dialog" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+              </svg>
+              <span>搜索</span>
+            </button>
+            <button type="button" class="text-btn" id="theme-toggle">
+              <svg class="ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z"/>
+              </svg>
+      <svg class="ico-sun" style="display:none" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="3"/>
+                <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/>
+              </svg>
+              <span>深色模式</span>
+            </button>
+            <button type="button" class="text-btn" id="print-btn" title="打印或导出 PDF">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.5 5.5V2.5h7v3M4.5 11.5H3A1.5 1.5 0 0 1 1.5 10V7A1.5 1.5 0 0 1 3 5.5h10A1.5 1.5 0 0 1 14.5 7v3a1.5 1.5 0 0 1-1.5 1.5h-1.5"/>
+                <rect x="4.5" y="9.5" width="7" height="4" rx="0.5"/>
+              </svg>
+              <span>打印</span>
+            </button>
+          </div>
+          {{CURRENCY}}
           <b id="style-label">主题</b>
           <div class="segmented" role="group" aria-labelledby="style-label">
             <button type="button" data-set-style="clear menu" aria-pressed="false"><i class="swatch" aria-hidden="true"></i>菜单屏</button>
@@ -66,24 +87,7 @@
             <span class="btn-label">展开细节</span>
           </button>
         </div>
-      </details>
-      <button type="button" id="theme-toggle" class="icon-btn" aria-label="切换深浅模式" title="切换深浅模式">
-        <svg class="ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z"/>
-        </svg>
-        <svg class="ico-sun" style="display:none" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-          <circle cx="8" cy="8" r="3"/>
-          <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/>
-        </svg>
-      </button>
-
-      <button type="button" id="print-btn" class="icon-btn hide-xs" aria-label="打印或导出 PDF" title="打印或导出 PDF">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4.5 5.5V2.5h7v3M4.5 11.5H3A1.5 1.5 0 0 1 1.5 10V7A1.5 1.5 0 0 1 3 5.5h10A1.5 1.5 0 0 1 14.5 7v3a1.5 1.5 0 0 1-1.5 1.5h-1.5"/>
-          <rect x="4.5" y="9.5" width="7" height="4" rx="0.5"/>
-        </svg>
-      </button>
-    </div>
+      </details>    </div>
   </div>
   <div id="read-progress" class="read-progress" aria-hidden="true"></div>
 </header>

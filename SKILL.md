@@ -1,6 +1,6 @@
 ---
 name: readable-html
-description: Create or update a self-contained offline HTML reading document. Choose a reading structure, diagrams and interactions for Chinese or bilingual explainers, roadmaps, UI walkthroughs, decision reports, investigations and tutorials. Use for requests such as “做成 HTML 给我看”, “图解报告” or “把效果图和讲解放在一起”. Also adds a condensed slide presentation (演示, PPT 模式) to the document and exports an editable .pptx (导出 PPT), and embeds a second language behind a button (中英切换). For designing the product UI itself use the relevant design workflow.
+description: Create or update a self-contained offline HTML reading document. Choose a reading structure, diagrams and interactions for Chinese or bilingual explainers, roadmaps, UI walkthroughs, decision reports, investigations and tutorials. Use for requests such as “做成 HTML 给我看”, “图解报告” or “把效果图和讲解放在一起”. Also adds a condensed slide presentation (演示, PPT 模式) to the document and exports an editable .pptx (导出 PPT), embeds a second language behind a button (中英切换), and lets readers switch the currency of amounts (金额切换). For designing the product UI itself use the relevant design workflow.
 ---
 
 # 可离线阅读的 HTML 文档
@@ -54,7 +54,7 @@ description: Create or update a self-contained offline HTML reading document. Ch
 
 ## 视觉与阅读
 
-按内容选择初始版式。图解、界面评审和决策摘要优先 clear，连续叙事的长文可用 paper，代码、日志和查表较多时可用 tech。餐饮、零售和要投屏讲的内容可用 menu，流程和路线可用 line，想要米白底加宋体标题可用 claude。读者可在「阅读设置」里随时换。把日期、适用范围等次要信息收进少量元数据。首屏只突出一个重点，避免重复标题、装饰性标签、连续堆叠卡片。长标题用 data-toc 提供简短目录名。长文读者可用「显示小节」查找三级标题。
+按内容选择初始版式。图解、界面评审和决策摘要优先 clear，连续叙事的长文可用 paper，代码、日志和查表较多时可用 tech。餐饮、零售和要投屏讲的内容可用 menu，流程和路线可用 line，想要米白底加宋体标题可用 claude。读者可在「设置」里随时换。把日期、适用范围等次要信息收进少量元数据。首屏只突出一个重点，避免重复标题、装饰性标签、连续堆叠卡片。长标题用 data-toc 提供简短目录名。长文读者可用「显示小节」查找三级标题。
 
 根据主题决定是否需要插图。已有合适的本地图时，可加 --cover cover.webp 和 --cover-alt "简明描述"。优先横图，主体靠中间，适应手机裁切。无图时让标题、导语和第一张有用的图表带出内容，不放占位图。自定义配色复用内置主题变量，并检查暗色对比度。
 
@@ -75,11 +75,13 @@ description: Create or update a self-contained offline HTML reading document. Ch
 
 长文，或同一份文档给两类读者看，就分成标签页。正文最外层放两个以上 `<div class="doc-tab" id="tab-tech" data-tab="技术方案">…</div>`，章节写在里面。目录跟着当前标签变，搜索和 `#id` 链接会自动切过去，打印时全部输出。
 
-看图页加 `data-board`：`<div class="doc-tab" id="tab-home" data-tab="总览" data-board>`。它不显示目录、导语和元数据，内容占满宽度。多角色交接的全局图用 `.handoff`，单个角色的流程用 `.track`，写法见[组件示例](references/components.md#交接图和轨道图)。画图前先读 vdesign 的 `references/diagrams.md`（装了 vdesign 时），按读者的问题选图形。
+看图页加 `data-board`：`<div class="doc-tab" id="tab-home" data-tab="总览" data-board>`。它不显示目录、导语和元数据，内容占满宽度。多角色交接的全局图用 `.handoff`，单个角色的流程用 `.track`，写法见[组件示例](references/components.md#交接图和轨道图)。
+
+别人要一眼看懂“谁做什么、花多少钱”时，第一个标签页用[总览页](references/components.md#总览页一张图一张表)：一张交接图加一张分工和费用表，打印正好一页。细节放到后面的标签页。画图前先读 vdesign 的 `references/diagrams.md`（装了 vdesign 时），按读者的问题选图形。
 
 ## 演示页和 PPT
 
-用户要 PPT、幻灯片、演示，或要拿文档去讲给别人听时，读取 [演示页与 PPT 导出](references/slides.md)，写一份精简的 `deck.json`，加 `--slides deck.json` 生成。页面顶栏出现「演示」，演示栏可导出 PPT，不另存单独的 `.pptx` 文件。正文照常完整，页面内容重新提炼。只要文档时不加。
+用户要 PPT、幻灯片、演示，或要拿文档去讲给别人听时，读取 [演示页与 PPT 导出](references/slides.md)，写一份精简的 `deck.json`，加 `--slides deck.json` 生成。「设置」里出现「演示」，演示栏可导出 PPT，不另存单独的 `.pptx` 文件。正文照常完整，页面内容重新提炼。只要文档时不加。
 
 ## 中英切换
 
@@ -89,9 +91,21 @@ description: Create or update a self-contained offline HTML reading document. Ch
 
 `body` 和 `slides` 相对这个 JSON 的目录。两份正文的结构、标题 id、清单 id、数字和链接要一致，把中英文成对写在同一个源文件里再拆分最稳妥。译文按目标语言的习惯写，不逐字翻。正文有演示页时译文也要有，导出的是当前语言的 PPT。别的语言先参照 `assets/ui.en.json` 补一份界面文字。
 
+## 金额切换
+
+文中有金额时，加 `--currency currency.json`，读者在「设置」里换货币，正文、图、表、演示和导出的 PPT 一起换：
+
+    {"default": "SGD", "date": "2026-12-28", "rates": {"USD": 1, "SGD": 1.30, "CNY": 6.68}}
+
+- `rates` 写等值的数量，上例即 US$1 = S$1.30 = ¥6.68。汇率从央行等官方来源查，`date` 写查到的那天。支持的货币见 `scripts/money.py` 的 `SYMBOLS`。
+- 正文和 `deck.json` 照原来的货币写 `US$241`、`US$8–16`、`S$0.03`，生成时自动识别。写全符号，不写“241 美元”或“搜索广告 50”，这些不会换算。
+- 换算后 10 以上取整，10 以下留两位有效数字，合计可能差 1，要在文中说明。报价以原货币为准，鼠标停在金额上能看到原价。
+- 每种货币多存一套 PPT，有演示时只列用得上的货币。
+- 图里不带符号的数字、可调参数的结果，写法见[可切换的金额](references/components.md#可切换的金额)。
+
 ## 交付前核对
 
 - 处理自检告警。目录标题 h2、h3 使用唯一 id，表格采用 responsive-cards 时为非 col-key 单元格补 data-label。
 - 对照来源沿箭头走一遍典型场景，核对方向、边界、图例与正文是否一致。检查窄屏、深浅模式和打印时的标签、连线及箭头，避免遮挡或裁切。
-- 核对原始数字、图形比例、结论和链接。浏览器可用时检查桌面及窄屏，确认目录层级、筛选、阅读设置、大字、深浅配色和打印效果，图表数字无裁切。离线打开时不发起外部请求。
+- 核对原始数字、图形比例、结论和链接。浏览器可用时检查桌面及窄屏，确认目录层级、筛选、设置面板、大字、深浅配色和打印效果，图表数字无裁切。离线打开时不发起外部请求。
 - 将成品单独移到空目录打开，检查图片和图注。按实际使用的交互抽查搜索、定位框、节点跳转、切图和关闭。筛选后打印应包含全部记录和折叠证据。说明哪些检查实际完成。

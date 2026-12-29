@@ -360,6 +360,35 @@ HAVING max(列) IS NOT NULL;</code></pre>
 <div class="handoff-loop"><b>菜单资料</b><span>顾客反馈，补回资料</span><b>门店</b></div></div>
 ```
 
+### 总览页：一张图，一张表
+
+放在第一个标签页，让没看过方案的人一眼知道谁做什么、花多少钱。图和表不重复：图里每个角色只有名字、一句 12 字左右的职责和费用；表里写分工和钱的去处。标题直接写结论和总数。
+
+- 图用 `.handoff`，把 `.by` 换成 `.cost`，费用放大显示。
+- 表的列固定为：角色、AI 或系统做什么、人工做什么、每月花费、钱花在哪里。最后一行是合计，没有内容的格子留空，手机上会自动隐藏。
+- 图和表的费用要对得上：每个角色的明细加起来等于它的费用，各角色加起来等于合计。
+- 表下面最多两条 `.lane-notes`：费用的范围或条件、方案现在的状态。其余内容放到后面的标签页。
+- 打印预览里图和表要在同一页，超出时先删字，不缩小字号。
+
+```html
+<div class="doc-tab" id="tab-home" data-tab="总览" data-board>
+<section class="section"><h2 id="who">两个角色换菜单，每月共 US$70</h2>
+<div class="handoff"><ol>
+  <li style="--c:#5c3d00;--s:#ffc53d"><div class="scene">…</div><b>设计</b><p>排菜单，做图片</p><p class="cost"><strong>US$40</strong> 每月</p><i>菜单图</i></li>
+  <li style="--c:#1c4f73;--s:#cfe2ef"><div class="scene">…</div><b>运营</b><p>选门店，按时发布</p><p class="cost"><strong>US$30</strong> 每月</p></li>
+</ol></div></section>
+<section class="section"><h2 id="split">谁做什么，花多少钱</h2>
+<div class="table-wrap responsive-cards"><table>
+  <thead><tr><th>角色</th><th>AI 做什么</th><th>人工做什么</th><th>每月花费</th><th>钱花在哪里</th></tr></thead>
+  <tbody>
+    <tr><td class="col-key">设计</td><td data-label="AI 做什么">排版，出图</td><td data-label="人工做什么">核对价格</td><td data-label="每月花费"><strong>US$40</strong></td><td data-label="钱花在哪里">做图工具 US$40</td></tr>
+    <tr><td class="col-key">运营</td><td data-label="AI 做什么">安排时间</td><td data-label="人工做什么">同意发布</td><td data-label="每月花费"><strong>US$30</strong></td><td data-label="钱花在哪里">发布工具 US$30</td></tr>
+    <tr><td class="col-key">合计</td><td data-label="AI 做什么"></td><td data-label="人工做什么"></td><td data-label="每月花费"><strong>US$70</strong></td><td data-label="钱花在哪里">不含人工</td></tr>
+  </tbody></table></div>
+<dl class="lane-notes"><div><dt>费用</dt><dd>假设示例</dd></div><div><dt>现状</dt><dd>还没有搭建</dd></div></dl>
+</section></div>
+```
+
 轨道图 `.track`：一个角色的步骤排在一条直线上，每行 4–7 步。`in` 拿到什么，`ai` 机器做（实心圆），`me` 人工做（深色方块），`out` 交给谁（空心圆）。每步一个 24px 线性图标加一句话，12 字左右。同一个角色有两条路时，写两个 `ol`，前面各放一句 `.track-sub`。页面上方用 `.key-list` 说明圆和方的意思。
 
 ```html
@@ -373,4 +402,24 @@ HAVING max(列) IS NOT NULL;</code></pre>
   </ol>
   <dl class="lane-notes"><div><dt>停下来找人</dt><dd>有门店离线</dd></div></dl>
 </div>
+```
+
+## 可切换的金额
+
+用了 `--currency` 时，正文里的 `US$241` 不用加标记。只有下面三种要手写：
+
+```html
+<!-- 图里只有数字，单位写在旁边：data-bare 不显示符号 -->
+<span class="money-symbol">US$</span> <data class="money" value="117" data-in="USD" data-bare>117</data>
+<!-- 输入框：读者按当前货币填，data-base 里是换回 USD 的数 -->
+<label><span>每块屏每月，<span class="money-symbol">US$</span></span><input id="price" type="number" data-money="USD" value="15"></label>
+<!-- 算出来的金额：改 value，再发一个 money 事件，页面按当前货币重画 -->
+<data class="money" id="total" value="150" data-in="USD">US$150</data>
+<script>
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'price') return;
+    document.getElementById('total').setAttribute('value', Math.round(e.target.dataset.base * 10));
+    document.dispatchEvent(new Event('money'));
+  });
+</script>
 ```

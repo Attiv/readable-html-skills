@@ -18,6 +18,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+import money
+
 W, H = 1280, 720
 LEFT, TOP, WIDTH, HEIGHT = 56, 168, 1168, 464
 LEADING = 1.4
@@ -644,9 +646,10 @@ def crowded(pages):
             for i, p in enumerate(pages, 1) if p["length"] > p["limit"]]
 
 
-def load(path: Path):
+def load(path: Path, rates=None, code=None):
+    text = path.read_text(encoding="utf-8")
     try:
-        deck = json.loads(path.read_text(encoding="utf-8"))
+        deck = json.loads(money.convert(text, rates, code) if rates else text)
     except json.JSONDecodeError as exc:
         raise DeckError(f"{path.name} 不是有效的 JSON：第 {exc.lineno} 行，{exc.msg}") from exc
     return build(deck, path.resolve().parent)
@@ -815,13 +818,16 @@ def main() -> int:
     parser.add_argument("deck", type=Path)
     parser.add_argument("out", type=Path, help="Existing directory")
     parser.add_argument("--title", default="", help="File title (default: the first slide's title)")
+    parser.add_argument("--currency", type=Path, help="Rates JSON: writes one file per look and currency")
     args = parser.parse_args()
     try:
+        rates = money.load(args.currency) if args.currency else None
         for look in LOOKS:
             use(look)
-            pages = load(args.deck)
-            to_pptx(pages, args.title or pages[0]["title"], args.out / f"{look}.pptx")
-    except (DeckError, OSError) as exc:
+            for code in rates["rates"] if rates else [None]:
+                pages = load(args.deck, rates, code)
+                to_pptx(pages, args.title or pages[0]["title"], args.out / f"{look}{'.' + code if code else ''}.pptx")
+    except (ValueError, OSError) as exc:
         parser.error(str(exc))
     print(f"Wrote {len(LOOKS)} looks to {args.out} ({len(pages)} slides each)")
     for warning in crowded(pages):
